@@ -1,0 +1,234 @@
+import { useCallback, useEffect, useState } from 'react';
+import { api } from '../api/client.js';
+import Icon from '../components/Icon.jsx';
+
+// Настройки компании для директора (этап 3 роадмапа):
+// открытый API + вебхуки, тарифы и биллинг, интеграции.
+export default function Settings() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [hookUrl, setHookUrl] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  const reload = useCallback(async () => {
+    try {
+      setData(await api('/settings'));
+    } catch (e) {
+      setError(e.message);
+    }
+  }, []);
+
+  useEffect(() => {
+    reload();
+  }, [reload]);
+
+  const run = async (fn) => {
+    setBusy(true);
+    setError('');
+    try {
+      await fn();
+      await reload();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!data) {
+    return (
+      <div className="placeholder">
+        <p>{error || 'Загрузка настроек…'}</p>
+      </div>
+    );
+  }
+
+  const copyToken = () => {
+    navigator.clipboard?.writeText(data.apiToken);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  const currentTariff = data.tariffs.find((t) => t.id === data.tariff);
+
+  return (
+    <>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Настройки компании</h1>
+          <p className="subtitle">API для партнёров, тариф, интеграции — этап 3 роадмапа</p>
+        </div>
+      </div>
+
+      {error && <div className="login-error" style={{ marginBottom: 12 }}>{error}</div>}
+
+      {/* ---- Открытый API ---- */}
+      <div className="table-card" style={{ marginBottom: 20 }}>
+        <div className="table-head-bar">
+          <span className="card-title">Открытый API</span>
+          <button
+            className="btn-secondary"
+            disabled={busy}
+            onClick={() => run(() => api('/settings/api-token/regenerate', { method: 'POST' }))}
+          >
+            Обновить ключ
+          </button>
+        </div>
+        <div className="settings-block">
+          <p className="settings-hint">
+            Партнёры-подрядчики получают заявки по API: заголовок <code>X-API-Key</code>,
+            методы <code>GET/POST /api/v1/leads</code>, <code>PATCH /api/v1/leads/:id</code>.
+          </p>
+          <div className="token-row">
+            <code className="token-value">{data.apiToken}</code>
+            <button className="btn-secondary" onClick={copyToken}>
+              {copied ? '✓ Скопировано' : 'Копировать'}
+            </button>
+          </div>
+
+          <h4 className="settings-subtitle">Вебхуки (события: lead.created, lead.status_changed)</h4>
+          <div className="webhook-add">
+            <input
+              className="input"
+              placeholder="https://partner.example.com/hook"
+              value={hookUrl}
+              onChange={(e) => setHookUrl(e.target.value)}
+            />
+            <button
+              className="btn-primary"
+              disabled={busy || !hookUrl.trim()}
+              onClick={() =>
+                run(async () => {
+                  await api('/settings/webhooks', { method: 'POST', body: { url: hookUrl.trim() } });
+                  setHookUrl('');
+                })
+              }
+            >
+              <Icon name="plus" />
+              Добавить
+            </button>
+          </div>
+          <ul className="webhook-list">
+            {data.webhooks.length === 0 && <li className="td-muted">Пока нет вебхуков.</li>}
+            {data.webhooks.map((w) => (
+              <li key={w.id}>
+                <code>{w.url}</code>
+                <button
+                  className="btn-secondary"
+                  disabled={busy}
+                  onClick={() => run(() => api(`/settings/webhooks/${w.id}/test`, { method: 'POST' }))}
+                >
+                  Тест
+                </button>
+                <button
+                  className="btn-secondary"
+                  disabled={busy}
+                  onClick={() => run(() => api(`/settings/webhooks/${w.id}`, { method: 'DELETE' }))}
+                >
+                  Удалить
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      {/* ---- Тарифы и биллинг ---- */}
+      <div className="table-card" style={{ marginBottom: 20 }}>
+        <div className="table-head-bar">
+          <span className="card-title">Тариф</span>
+          <span className="badge-stage stage-open">
+            Текущий: {currentTariff?.title || data.tariff} · {currentTariff?.price ?? '—'} ₽/мес
+          </span>
+        </div>
+        <div className="settings-block">
+          <div className="tariff-row">
+            {data.tariffs.map((t) => (
+              <div
+                key={t.id}
+                className={'tariff-card' + (t.id === data.tariff ? ' current' : '')}
+              >
+                <div className="tariff-title">{t.title}</div>
+                <div className="tariff-price">{t.price} ₽/мес</div>
+                <div className="tariff-desc">{t.desc}</div>
+                {t.id !== data.tariff && (
+                  <button
+                    className="btn-primary"
+                    disabled={busy}
+                    onClick={() => run(() => api('/settings/tariff', { method: 'POST', body: { tariff: t.id } }))}
+                  >
+                    Перейти
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+          {data.invoices.length > 0 && (
+            <>
+              <h4 className="settings-subtitle">Счета</h4>
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Период</th>
+                    <th>Тариф</th>
+                    <th>Сумма</th>
+                    <th>Статус</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.invoices.map((i) => (
+                    <tr key={i.id}>
+                      <td>{i.period}</td>
+                      <td>{i.tariff}</td>
+                      <td>{i.amount} ₽</td>
+                      <td>{i.status === 'paid' ? 'Оплачен' : i.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* ---- Интеграции ---- */}
+      <div className="table-card">
+        <div className="table-head-bar">
+          <span className="card-title">Интеграции</span>
+        </div>
+        <div className="settings-block">
+          <p className="settings-hint">
+            Демо-подключение внешних сервисов: статусы хранятся у компании.
+          </p>
+          {[
+            ['phone', 'Телефония', 'Запись входящих звонков и привязка к заявкам'],
+            ['email', 'E-mail-переписка', 'Письма клиентов автоматически падают в обсуждение заявки'],
+            ['oneC', '1С', 'Счета и оплаты из бухгалтерии'],
+            ['esign', 'Электронная подпись', 'Подписание договоров и актов онлайн'],
+          ].map(([key, title, desc]) => (
+            <label key={key} className="integration-row">
+              <span>
+                <b>{title}</b>
+                <span className="settings-hint"> — {desc}</span>
+              </span>
+              <input
+                type="checkbox"
+                checked={!!data.integrations[key]}
+                disabled={busy}
+                onChange={(e) =>
+                  run(() =>
+                    api('/settings/integrations', {
+                      method: 'PATCH',
+                      body: { [key]: e.target.checked },
+                    })
+                  )
+                }
+              />
+            </label>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}

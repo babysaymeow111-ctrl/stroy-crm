@@ -148,6 +148,32 @@ db.exec(`
     created_at TEXT NOT NULL
   );
 
+  -- Этап 3 роадмапа: открытый API, вебхуки и биллинг
+  CREATE TABLE IF NOT EXISTS api_tokens (
+    company_id TEXT PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE,
+    token TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS webhooks (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    url TEXT NOT NULL,
+    events TEXT NOT NULL DEFAULT 'lead.created,lead.status_changed',
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS invoices (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    period TEXT NOT NULL,
+    tariff TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'paid',
+    created_at TEXT NOT NULL
+  );
+
   CREATE INDEX IF NOT EXISTS idx_users_company ON users(company_id);
   CREATE INDEX IF NOT EXISTS idx_leads_company ON leads(company_id);
   CREATE INDEX IF NOT EXISTS idx_docs_lead ON documents(lead_id);
@@ -178,6 +204,19 @@ db.exec(`
       `ALTER TABLE leads ADD COLUMN deadline TEXT NOT NULL DEFAULT ''`
     );
     console.log('[db] migration: leads.deadline');
+  }
+}
+
+// миграция: тариф и интеграции компании (этап 3 роадмапа)
+{
+  const cols = db.prepare(`PRAGMA table_info(companies)`).all();
+  if (!cols.some((c) => c.name === 'tariff')) {
+    db.exec(`ALTER TABLE companies ADD COLUMN tariff TEXT NOT NULL DEFAULT 'starter'`);
+    console.log('[db] migration: companies.tariff');
+  }
+  if (!cols.some((c) => c.name === 'integrations')) {
+    db.exec(`ALTER TABLE companies ADD COLUMN integrations TEXT NOT NULL DEFAULT '{}'`);
+    console.log('[db] migration: companies.integrations');
   }
 }
 

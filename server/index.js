@@ -339,6 +339,7 @@ app.post('/api/leads', auth, (req, res) => {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`
   ).run(id, req.user.company_id, owner, b.title.trim(), b.client || '', b.phone || '', b.object || '', b.comment || '', b.deadline || '', now, now);
   audit(req.user.company_id, req.user.name, id, 'lead.created', b.title.trim());
+  fireWebhooks(req.user.company_id, 'lead.created', { id, title: b.title.trim() });
   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(id);
   res.json(publicLead(lead));
 });
@@ -388,6 +389,11 @@ app.patch('/api/leads/:id', auth, (req, res) => {
     .run(...vals, new Date().toISOString(), lead.id);
   if (details.length) audit(req.user.company_id, req.user.name, lead.id, 'lead.updated', details.join('; '));
   const updated = db.prepare('SELECT * FROM leads WHERE id = ?').get(lead.id);
+  if (statusChanged) {
+    fireWebhooks(req.user.company_id, 'lead.status_changed', {
+      id: lead.id, from: lead.status, to: b.status,
+    });
+  }
   // уведомления: смена статуса и передача заявки (владельцу и директорам)
   if (statusChanged || b.owner !== undefined) {
     const targets = new Set([updated.owner]);
@@ -983,6 +989,211 @@ app.delete('/api/objects/:id', auth, (req, res) => {
   db.prepare('DELETE FROM objects WHERE id = ?').run(o.id);
   audit(req.user.company_id, req.user.name, null, 'object.deleted', o.name);
   res.json({ ok: true });
+});
+
+// ---------- открытый API и вебхуки (этап 3 роадмапа) ----------
+
+// отправить событие на все активные вебхуки компании (fire-and-forget)
+function fireWebhooks(companyId, event, payload) {
+  let hooks;
+  try {
+    hooks = db
+      .prepare('SELECT * FROM webhooks WHERE company_id = ? AND is_active = 1')
+      .all(companyId);
+  } catch {
+    return; // таблица ещё не создана
+  }
+  for (const h of hooks) {
+    try {
+      fetch(h.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ event, payload, sentAt: new Date().toISOString() }),
+        signal: AbortSignal.timeout(5000),
+      }).catch(() => {});
+    } catch {
+      // некорректный URL — пропускаем
+    }
+  }
+}
+
+// доступ по API-ключу компании (заголовок X-API-Key)
+function apiKeyAuth(req, res, next) {
+  const key = req.headers['x-api-key'];
+  if (!key) return res.status(401).json({ error: 'Нужен заголовок X-API-Key' });
+  const row = db.prepare('SELECT * FROM api_tokens WHERE token = ?').get(String(key));
+  if (!row) return res.status(401).json({ error: 'Неверный API-ключ' });
+  const company = db.prepare('SELECT * FROM companies WHERE id = ?').get(row.company_id);
+  if (!company) return res.status(401).json({ error: 'Компания не найдена' });
+  req.company = company;
+  next();
+}
+
+app.get('/api/v1/leads', apiKeyAuth, (req, res) => {
+  const rows = db.prepare(
+    `SELECT l.*, u.name AS owner_name,
+            (SELECT COUNT(*) FROM documents d WHERE d.lead_id = l.id) AS doc_count
+     FROM leads l
+     LEFT JOIN users u ON u.company_id = l.company_id AND u.username = l.owner
+     WHERE l.company_id = ? ORDER BY l.created_at DESC`
+  ).all(req.company.id);
+  res.json({ company: req.company.name, count: rows.length, leads: rows.map(publicLead) });
+});
+
+app.get('/api/v1/leads/:id', apiKeyAuth, (req, res) => {
+  const lead = db.prepare('SELECT * FROM leads WHERE id = ? AND company_id = ?').get(req.params.id, req.company.id);
+  if (!lead) return res.status(404).json({ error: 'Заявка не найдена' });
+  res.json(publicLead(lead));
+});
+
+app.post('/api/v1/leads', apiKeyAuth, (req, res) => {
+  const b = req.body || {};
+  if (!b.title?.trim()) return res.status(400).json({ error: 'Укажите название заявки' });
+  const now = new Date().toISOString();
+  const id = crypto.randomUUID();
+  db.prepare(
+    `INSERT INTO leads (id, company_id, owner, title, client, phone, object, comment, status, deadline, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`
+  ).run(
+    id, req.company.id, b.owner || 'director', b.title.trim(),
+    b.client || '', b.phone || '', b.object || '', b.comment || '', b.deadline || '', now, now
+  );
+  audit(req.company.id, 'api', id, 'lead.created', b.title.trim());
+  fireWebhooks(req.company.id, 'lead.created', { id, title: b.title.trim() });
+  res.status(201).json(publicLead(db.prepare('SELECT * FROM leads WHERE id = ?').get(id)));
+});
+
+app.patch('/api/v1/leads/:id', apiKeyAuth, (req, res) => {
+  const lead = db.prepare('SELECT * FROM leads WHERE id = ? AND company_id = ?').get(req.params.id, req.company.id);
+  if (!lead) return res.status(404).json({ error: 'Заявка не найдена' });
+  const b = req.body || {};
+  const sets = [];
+  const vals = [];
+  for (const f of ['title', 'client', 'phone', 'object', 'comment', 'deadline']) {
+    if (b[f] !== undefined) { sets.push(`${f} = ?`); vals.push(String(b[f])); }
+  }
+  if (b.status !== undefined) { sets.push('status = ?'); vals.push(String(b.status)); }
+  if (!sets.length) return res.status(400).json({ error: 'Нечего обновлять' });
+  sets.push('updated_at = ?');
+  vals.push(new Date().toISOString());
+  db.prepare(`UPDATE leads SET ${sets.join(', ')} WHERE id = ?`).run(...vals, lead.id);
+  const updated = db.prepare('SELECT * FROM leads WHERE id = ?').get(lead.id);
+  audit(req.company.id, 'api', lead.id, 'lead.updated', `API: ${Object.keys(b).join(', ')}`);
+  if (b.status !== undefined && b.status !== lead.status) {
+    fireWebhooks(req.company.id, 'lead.status_changed', { id: lead.id, from: lead.status, to: b.status });
+  }
+  res.json(publicLead(updated));
+});
+
+// ---------- тарифы, биллинг, интеграции, API-настройки (этап 3) ----------
+
+const TARIFS = {
+  starter: { title: 'Старт', price: 990, desc: 'До 5 сотрудников, продажи и документы' },
+  business: { title: 'Бизнес', price: 2490, desc: 'До 20 сотрудников, все отделы и отчёты' },
+  enterprise: { title: 'Антерпрайз', price: 5900, desc: 'Без ограничений, API и вебхуки' },
+};
+
+const publicCompanyBilling = (c) => ({
+  id: c.id,
+  tariff: c.tariff || 'starter',
+  integrations: (() => { try { return JSON.parse(c.integrations || '{}'); } catch { return {}; } })(),
+});
+
+function getApiToken(companyId) {
+  let row = db.prepare('SELECT * FROM api_tokens WHERE company_id = ?').get(companyId);
+  if (!row) {
+    const token = 'scrm_' + crypto.randomUUID().replace(/-/g, '');
+    db.prepare('INSERT INTO api_tokens (company_id, token, created_at) VALUES (?, ?, ?)')
+      .run(companyId, token, new Date().toISOString());
+    row = { token };
+  }
+  return row.token;
+}
+
+app.get('/api/settings', auth, (req, res) => {
+  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  let webhooks = [];
+  try {
+    webhooks = db.prepare('SELECT * FROM webhooks WHERE company_id = ? ORDER BY created_at').all(req.company.id);
+  } catch { /* нет таблицы */ }
+  let invoices = [];
+  try {
+    invoices = db.prepare('SELECT * FROM invoices WHERE company_id = ? ORDER BY created_at DESC LIMIT 12').all(req.company.id);
+  } catch { /* нет таблицы */ }
+  res.json({
+    ...publicCompanyBilling(req.company),
+    apiToken: getApiToken(req.company.id),
+    tariffs: Object.entries(TARIFS).map(([id, t]) => ({ id, ...t })),
+    webhooks: webhooks.map((w) => ({ id: w.id, url: w.url, events: w.events, active: !!w.is_active })),
+    invoices: invoices.map((i) => ({ id: i.id, period: i.period, tariff: i.tariff, amount: i.amount, status: i.status, createdAt: i.created_at })),
+  });
+});
+
+app.post('/api/settings/api-token/regenerate', auth, (req, res) => {
+  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  const token = 'scrm_' + crypto.randomUUID().replace(/-/g, '');
+  db.prepare(
+    `INSERT INTO api_tokens (company_id, token, created_at) VALUES (?, ?, ?)
+     ON CONFLICT(company_id) DO UPDATE SET token = excluded.token, created_at = excluded.created_at`
+  ).run(req.company.id, token, new Date().toISOString());
+  audit(req.company.id, req.user.name, null, 'settings.api_token', 'ключ обновлён');
+  res.json({ apiToken: token });
+});
+
+app.post('/api/settings/webhooks', auth, (req, res) => {
+  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  const url = String(req.body?.url || '').trim();
+  if (!/^https?:\/\/.+/.test(url)) return res.status(400).json({ error: 'Укажите корректный URL (http/https)' });
+  const id = crypto.randomUUID();
+  db.prepare(
+    `INSERT INTO webhooks (id, company_id, url, events, is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)`
+  ).run(id, req.company.id, url, 'lead.created,lead.status_changed', new Date().toISOString());
+  audit(req.company.id, req.user.name, null, 'settings.webhook', url);
+  res.json({ id, url, events: 'lead.created,lead.status_changed', active: true });
+});
+
+app.delete('/api/settings/webhooks/:id', auth, (req, res) => {
+  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  db.prepare('DELETE FROM webhooks WHERE id = ? AND company_id = ?').run(req.params.id, req.company.id);
+  res.json({ ok: true });
+});
+
+app.post('/api/settings/webhooks/:id/test', auth, (req, res) => {
+  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  const hook = db.prepare('SELECT * FROM webhooks WHERE id = ? AND company_id = ?').get(req.params.id, req.company.id);
+  if (!hook) return res.status(404).json({ error: 'Вебхук не найден' });
+  fireWebhooks(req.company.id, 'test.ping', { message: 'Проверка связи из СтройCRM' });
+  res.json({ ok: true });
+});
+
+app.patch('/api/settings/integrations', auth, (req, res) => {
+  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  let cur = {};
+  try { cur = JSON.parse(req.company.integrations || '{}'); } catch { cur = {}; }
+  const patch = req.body || {};
+  for (const k of ['phone', 'email', 'oneC', 'esign']) {
+    if (patch[k] !== undefined) cur[k] = !!patch[k];
+  }
+  db.prepare('UPDATE companies SET integrations = ? WHERE id = ?')
+    .run(JSON.stringify(cur), req.company.id);
+  audit(req.company.id, req.user.name, null, 'settings.integrations', JSON.stringify(cur));
+  res.json({ integrations: cur });
+});
+
+app.post('/api/settings/tariff', auth, (req, res) => {
+  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  const id = String(req.body?.tariff || '');
+  const tar = TARIFS[id];
+  if (!tar) return res.status(400).json({ error: 'Неизвестный тариф' });
+  const now = new Date().toISOString();
+  db.prepare('UPDATE companies SET tariff = ? WHERE id = ?').run(id, req.company.id);
+  const period = now.slice(0, 7);
+  db.prepare(
+    `INSERT INTO invoices (id, company_id, period, tariff, amount, status, created_at)
+     VALUES (?, ?, ?, ?, ?, 'paid', ?)`
+  ).run(crypto.randomUUID(), req.company.id, period, id, tar.price, now);
+  audit(req.company.id, req.user.name, null, 'settings.tariff', `${id} (${tar.price} ₽/мес)`);
+  res.json({ tariff: id, price: tar.price });
 });
 
 // раздача собранного фронтенда (npm run build в корне проекта),

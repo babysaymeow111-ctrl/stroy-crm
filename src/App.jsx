@@ -18,6 +18,7 @@ import SalesModule from './pages/sales/SalesModule.jsx';
 import EstimatesModule from './pages/estimates/EstimatesModule.jsx';
 import PurchasesModule from './pages/purchases/PurchasesModule.jsx';
 import ObjectsModule from './pages/objects/ObjectsModule.jsx';
+import Settings from './pages/Settings.jsx';
 
 const NEW_MODULES = {
   estimates: EstimatesModule,
@@ -32,6 +33,9 @@ function ModuleRouter() {
 
   if (moduleId === 'employees') {
     return user.role === 'director' ? <Employees /> : <NoAccess />;
+  }
+  if (moduleId === 'settings') {
+    return user.role === 'director' ? <Settings /> : <NoAccess />;
   }
   if (!company.modules.includes(moduleId)) {
     return (
@@ -81,6 +85,7 @@ function pageTitle(pathname) {
   if (pathname === '/') return 'Главная';
   const id = pathname.replace(/^\/module\//, '');
   if (id === 'employees') return 'Сотрудники';
+  if (id === 'settings') return 'Настройки';
   if (DEPARTMENTS[id]) return DEPARTMENTS[id].title;
   const mod = modules.find((m) => m.id === id);
   return mod ? mod.title : 'СтройCRM';
@@ -190,6 +195,19 @@ function Shell() {
                   >
                     <Icon name="users" />
                     Сотрудники
+                  </NavLink>
+                </li>
+              )}
+              {isDirector && (
+                <li>
+                  <NavLink
+                    to="/module/settings"
+                    className={({ isActive }) =>
+                      'nav-item' + (isActive ? ' active' : '')
+                    }
+                  >
+                    <Icon name="settings" />
+                    Настройки
                   </NavLink>
                 </li>
               )}

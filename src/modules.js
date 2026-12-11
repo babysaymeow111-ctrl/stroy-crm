@@ -33,6 +33,24 @@ export const modules = [
     description: 'Объекты, графики работ, задачи и наряды-допуски.',
   },
   {
+    id: 'estimates',
+    title: 'Сметы и калькуляции',
+    icon: 'estimates',
+    description: 'Сметы по позициям, расчёт стоимости, согласование.',
+  },
+  {
+    id: 'purchases',
+    title: 'Закупки и поставки',
+    icon: 'purchases',
+    description: 'Заявки на материалы, заказы поставщикам, сроки поставки.',
+  },
+  {
+    id: 'objects',
+    title: 'Объекты и календарь',
+    icon: 'objects',
+    description: 'Реестр объектов, сроки начала и окончания, график работ.',
+  },
+  {
     id: 'quality',
     title: 'Отдел качества',
     icon: 'quality',

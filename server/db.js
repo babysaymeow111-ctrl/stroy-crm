@@ -139,7 +139,7 @@ db.exec(`
 export { UPLOADS_DIR };
 
 // ---------- сид демо-данных (первый запуск) ----------
-const MODS = ['sales', 'legal', 'accounting', 'construction', 'quality'];
+const MODS = ['sales', 'legal', 'accounting', 'construction', 'quality', 'estimates', 'purchases', 'objects'];
 
 export function seedIfEmpty() {
   const row = db.prepare('SELECT COUNT(*) AS n FROM companies').get();

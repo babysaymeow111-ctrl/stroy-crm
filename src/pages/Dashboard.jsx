@@ -5,7 +5,15 @@ import { canAccess } from '../data/store.js';
 import Icon from '../components/Icon.jsx';
 
 // отделы, у которых уже есть функциональность
-const READY = new Set(['sales', 'legal', 'accounting', 'construction']);
+const READY = new Set([
+  'sales',
+  'legal',
+  'accounting',
+  'construction',
+  'estimates',
+  'purchases',
+  'objects',
+]);
 
 export default function Dashboard() {
   const { user, company } = useAuth();

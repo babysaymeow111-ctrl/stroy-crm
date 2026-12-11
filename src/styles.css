@@ -694,6 +694,67 @@ tbody tr:hover {
   margin-top: 20px;
 }
 
+/* ---------- Сметы: таблица позиций и сетка формы ---------- */
+
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 16px;
+}
+
+.form-grid .field:first-child {
+  grid-column: 1 / -1;
+}
+
+.items-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 4px;
+}
+
+.items-table th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.items-table td {
+  padding: 4px 8px 4px 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.items-table input {
+  width: 100%;
+  padding: 0 10px;
+  height: 32px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--ink-primary);
+  background: var(--bg-page);
+  outline: none;
+}
+
+.items-table input:focus {
+  border-color: var(--ink-primary);
+}
+
+.modal-actions-between {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.td-danger {
+  color: #a4462f;
+}
+
 /* ---------- Экран входа ---------- */
 
 .login-screen {

@@ -13,6 +13,15 @@ import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
 import Employees from './pages/Employees.jsx';
 import SalesModule from './pages/sales/SalesModule.jsx';
+import EstimatesModule from './pages/estimates/EstimatesModule.jsx';
+import PurchasesModule from './pages/purchases/PurchasesModule.jsx';
+import ObjectsModule from './pages/objects/ObjectsModule.jsx';
+
+const NEW_MODULES = {
+  estimates: EstimatesModule,
+  purchases: PurchasesModule,
+  objects: ObjectsModule,
+};
 
 // модуль-роутер: сотрудники (директор), отдел с заявками или заглушка
 function ModuleRouter() {
@@ -32,6 +41,10 @@ function ModuleRouter() {
   }
   if (!canAccess(user, company, moduleId)) return <NoAccess />;
 
+  if (NEW_MODULES[moduleId]) {
+    const Comp = NEW_MODULES[moduleId];
+    return <Comp />;
+  }
   if (DEPARTMENTS[moduleId]) return <DeptModule deptId={moduleId} />;
   return <ModulePage />;
 }

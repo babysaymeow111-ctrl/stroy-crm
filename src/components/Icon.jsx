@@ -44,6 +44,31 @@ const icons = {
       <polyline points="8 12 11 15 16 9" />
     </>
   ),
+  estimates: (
+    <>
+      <rect x="4" y="2" width="16" height="20" rx="2" />
+      <line x1="8" y1="6" x2="16" y2="6" />
+      <line x1="8" y1="11" x2="13" y2="11" />
+      <line x1="8" y1="15" x2="11" y2="15" />
+      <path d="M16 14v5M13.5 16.5h5" />
+    </>
+  ),
+  purchases: (
+    <>
+      <circle cx="9" cy="20" r="1.5" />
+      <circle cx="18" cy="20" r="1.5" />
+      <path d="M2 3h3l2.7 12.4a2 2 0 0 0 2 1.6h8.7a2 2 0 0 0 2-1.6L22 7H6" />
+    </>
+  ),
+  objects: (
+    <>
+      <rect x="3" y="5" width="18" height="16" rx="2" />
+      <line x1="16" y1="3" x2="16" y2="7" />
+      <line x1="8" y1="3" x2="8" y2="7" />
+      <line x1="3" y1="10" x2="21" y2="10" />
+      <rect x="8" y="14" width="3" height="3" />
+    </>
+  ),
   logout: (
     <>
       <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />

@@ -24,6 +24,19 @@ const STATUS_DEPT = {
 
 seedIfEmpty();
 
+// Подключение новых модулей к уже существующим компаниям (роадмап v1.1)
+{
+  const NEW_MODULES = ['estimates', 'purchases', 'objects'];
+  const rows = db.prepare('SELECT id, modules FROM companies').all();
+  const upd = db.prepare('UPDATE companies SET modules = ? WHERE id = ?');
+  for (const c of rows) {
+    let mods = [];
+    try { mods = JSON.parse(c.modules); } catch { mods = []; }
+    const add = NEW_MODULES.filter((m) => !mods.includes(m));
+    if (add.length) upd.run(JSON.stringify([...mods, ...add]), c.id);
+  }
+}
+
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: '4mb' }));
@@ -55,10 +68,19 @@ function audit(companyId, userName, leadId, action, details = '') {
   ).run(companyId, userName, leadId, action, details, new Date().toISOString());
 }
 
+// Модули, закреплённые за существующими ролями:
+// сметы ведёт бухгалтерия, закупки и объекты — строители.
+const MODULE_OWNER = {
+  estimates: 'accounting',
+  purchases: 'construction',
+  objects: 'construction',
+};
+
 function canAccess(user, company, moduleId) {
   if (!company.modules.includes(moduleId)) return false;
   if (user.role === 'director') return true;
-  return user.role === moduleId;
+  if (user.role === moduleId) return true;
+  return MODULE_OWNER[moduleId] === user.role;
 }
 
 function canEditLead(lead, user) {
@@ -401,6 +423,282 @@ app.get('/api/leads/:id/history', auth, (req, res) => {
   res.json(rows.map((r) => ({
     id: r.id, userName: r.user_name, action: r.action, details: r.details, createdAt: r.created_at,
   })));
+});
+
+// ---------- сметы и калькуляции (бухгалтерия + директор) ----------
+const canEstimates = (user) => ['director', 'accounting'].includes(user.role);
+
+const ESTIMATE_FORBIDDEN = 'Сметы ведёт бухгалтерия или директор';
+
+const publicEstimate = (e) => ({
+  id: e.id, title: e.title, client: e.client, object: e.object,
+  leadId: e.lead_id, status: e.status, createdBy: e.created_by,
+  itemCount: e.item_count || 0, total: e.total || 0,
+  createdAt: e.created_at, updatedAt: e.updated_at,
+});
+
+const ESTIMATE_SELECT = `
+  SELECT e.*,
+    (SELECT COUNT(*) FROM estimate_items i WHERE i.estimate_id = e.id) AS item_count,
+    (SELECT COALESCE(SUM(i.qty * i.price), 0) FROM estimate_items i WHERE i.estimate_id = e.id) AS total
+  FROM estimates e
+`;
+
+function cleanEstimateItems(arr) {
+  if (!Array.isArray(arr)) return null;
+  return arr
+    .filter((i) => i && String(i.name || '').trim())
+    .map((i, idx) => ({
+      name: String(i.name).trim(),
+      unit: String(i.unit || 'шт.').trim() || 'шт.',
+      qty: Number(i.qty) || 0,
+      price: Number(i.price) || 0,
+      sort: idx,
+    }));
+}
+
+function insertEstimateItems(estimateId, items) {
+  const ins = db.prepare(
+    'INSERT INTO estimate_items (id, estimate_id, name, unit, qty, price, sort) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  );
+  for (const i of items) {
+    ins.run(crypto.randomUUID(), estimateId, i.name, i.unit, i.qty, i.price, i.sort);
+  }
+}
+
+app.get('/api/estimates', auth, (req, res) => {
+  if (!canEstimates(req.user)) return res.status(403).json({ error: ESTIMATE_FORBIDDEN });
+  const rows = db
+    .prepare(`${ESTIMATE_SELECT} WHERE e.company_id = ? ORDER BY e.created_at DESC`)
+    .all(req.user.company_id);
+  res.json(rows.map(publicEstimate));
+});
+
+app.get('/api/estimates/:id', auth, (req, res) => {
+  if (!canEstimates(req.user)) return res.status(403).json({ error: ESTIMATE_FORBIDDEN });
+  const e = db
+    .prepare(`${ESTIMATE_SELECT} WHERE e.id = ? AND e.company_id = ?`)
+    .get(req.params.id, req.user.company_id);
+  if (!e) return res.status(404).json({ error: 'Смета не найдена' });
+  const items = db
+    .prepare('SELECT id, name, unit, qty, price FROM estimate_items WHERE estimate_id = ? ORDER BY sort')
+    .all(e.id);
+  res.json({ ...publicEstimate(e), items });
+});
+
+app.post('/api/estimates', auth, (req, res) => {
+  if (!canEstimates(req.user)) return res.status(403).json({ error: ESTIMATE_FORBIDDEN });
+  const b = req.body || {};
+  if (!String(b.title || '').trim()) return res.status(400).json({ error: 'Укажите название сметы' });
+  const items = cleanEstimateItems(b.items);
+  if (!items || !items.length) return res.status(400).json({ error: 'Добавьте хотя бы одну позицию сметы' });
+
+  const now = new Date().toISOString();
+  const id = crypto.randomUUID();
+  db.prepare(
+    `INSERT INTO estimates (id, company_id, title, client, object, lead_id, status, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`
+  ).run(id, req.user.company_id, String(b.title).trim(), b.client || '', b.object || '', b.leadId || null, req.user.name, now, now);
+  insertEstimateItems(id, items);
+  audit(req.user.company_id, req.user.name, b.leadId || null, 'estimate.created', String(b.title).trim());
+
+  const total = items.reduce((s, i) => s + i.qty * i.price, 0);
+  res.json(publicEstimate({
+    id, title: String(b.title).trim(), client: b.client || '', object: b.object || '',
+    lead_id: b.leadId || null, status: 'draft', created_by: req.user.name,
+    item_count: items.length, total, created_at: now, updated_at: now,
+  }));
+});
+
+app.patch('/api/estimates/:id', auth, (req, res) => {
+  if (!canEstimates(req.user)) return res.status(403).json({ error: ESTIMATE_FORBIDDEN });
+  const e = db
+    .prepare('SELECT * FROM estimates WHERE id = ? AND company_id = ?')
+    .get(req.params.id, req.user.company_id);
+  if (!e) return res.status(404).json({ error: 'Смета не найдена' });
+  const b = req.body || {};
+  const now = new Date().toISOString();
+
+  const sets = [];
+  const vals = [];
+  if (b.title !== undefined) { sets.push('title = ?'); vals.push(String(b.title).trim() || e.title); }
+  if (b.client !== undefined) { sets.push('client = ?'); vals.push(b.client || ''); }
+  if (b.object !== undefined) { sets.push('object = ?'); vals.push(b.object || ''); }
+  if (b.status !== undefined && ['draft', 'sent', 'approved', 'rejected'].includes(b.status)) {
+    sets.push('status = ?');
+    vals.push(b.status);
+    audit(req.user.company_id, req.user.name, e.lead_id, 'estimate.status', `${e.id}: ${b.status}`);
+  }
+
+  const items = cleanEstimateItems(b.items);
+  if (items && items.length) {
+    db.prepare('DELETE FROM estimate_items WHERE estimate_id = ?').run(e.id);
+    insertEstimateItems(e.id, items);
+  }
+
+  if (sets.length) {
+    sets.push('updated_at = ?');
+    vals.push(now);
+    db.prepare(`UPDATE estimates SET ${sets.join(', ')} WHERE id = ?`).run(...vals, e.id);
+  }
+  const updated = db.prepare(`${ESTIMATE_SELECT} WHERE e.id = ?`).get(e.id);
+  res.json(publicEstimate(updated));
+});
+
+app.delete('/api/estimates/:id', auth, (req, res) => {
+  if (!canEstimates(req.user)) return res.status(403).json({ error: ESTIMATE_FORBIDDEN });
+  const e = db
+    .prepare('SELECT * FROM estimates WHERE id = ? AND company_id = ?')
+    .get(req.params.id, req.user.company_id);
+  if (!e) return res.status(404).json({ error: 'Смета не найдена' });
+  db.prepare('DELETE FROM estimates WHERE id = ?').run(e.id);
+  audit(req.user.company_id, req.user.name, e.lead_id, 'estimate.deleted', e.title);
+  res.json({ ok: true });
+});
+
+// ---------- закупки и поставки (строители + директор) ----------
+const canPurchases = (user) => ['director', 'construction'].includes(user.role);
+const PURCHASE_FORBIDDEN = 'Закупки ведут строители или директор';
+
+const publicPurchase = (p) => ({
+  id: p.id, title: p.title, supplier: p.supplier, qty: p.qty,
+  neededDate: p.needed_date, status: p.status, object: p.object,
+  comment: p.comment, createdBy: p.created_by,
+  createdAt: p.created_at, updatedAt: p.updated_at,
+});
+
+app.get('/api/purchases', auth, (req, res) => {
+  if (!canPurchases(req.user)) return res.status(403).json({ error: PURCHASE_FORBIDDEN });
+  const rows = db
+    .prepare('SELECT * FROM purchases WHERE company_id = ? ORDER BY needed_date, created_at DESC')
+    .all(req.user.company_id);
+  res.json(rows.map(publicPurchase));
+});
+
+app.post('/api/purchases', auth, (req, res) => {
+  if (!canPurchases(req.user)) return res.status(403).json({ error: PURCHASE_FORBIDDEN });
+  const b = req.body || {};
+  if (!String(b.title || '').trim()) return res.status(400).json({ error: 'Укажите, что закупить' });
+  const now = new Date().toISOString();
+  const id = crypto.randomUUID();
+  db.prepare(
+    `INSERT INTO purchases (id, company_id, title, supplier, qty, needed_date, status, object, comment, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'needed', ?, ?, ?, ?, ?)`
+  ).run(id, req.user.company_id, String(b.title).trim(), b.supplier || '', b.qty || '', b.neededDate || '', b.object || '', b.comment || '', req.user.name, now, now);
+  audit(req.user.company_id, req.user.name, null, 'purchase.created', String(b.title).trim());
+  const p = db.prepare('SELECT * FROM purchases WHERE id = ?').get(id);
+  res.json(publicPurchase(p));
+});
+
+app.patch('/api/purchases/:id', auth, (req, res) => {
+  if (!canPurchases(req.user)) return res.status(403).json({ error: PURCHASE_FORBIDDEN });
+  const p = db
+    .prepare('SELECT * FROM purchases WHERE id = ? AND company_id = ?')
+    .get(req.params.id, req.user.company_id);
+  if (!p) return res.status(404).json({ error: 'Закупка не найдена' });
+  const b = req.body || {};
+  const sets = [];
+  const vals = [];
+  if (b.title !== undefined) { sets.push('title = ?'); vals.push(String(b.title).trim() || p.title); }
+  if (b.supplier !== undefined) { sets.push('supplier = ?'); vals.push(b.supplier || ''); }
+  if (b.qty !== undefined) { sets.push('qty = ?'); vals.push(b.qty || ''); }
+  if (b.neededDate !== undefined) { sets.push('needed_date = ?'); vals.push(b.neededDate || ''); }
+  if (b.object !== undefined) { sets.push('object = ?'); vals.push(b.object || ''); }
+  if (b.comment !== undefined) { sets.push('comment = ?'); vals.push(b.comment || ''); }
+  if (b.status !== undefined && ['needed', 'ordered', 'delivered'].includes(b.status)) {
+    sets.push('status = ?');
+    vals.push(b.status);
+    audit(req.user.company_id, req.user.name, null, 'purchase.status', `${p.title}: ${b.status}`);
+  }
+  if (!sets.length) return res.json(publicPurchase(p));
+  sets.push('updated_at = ?');
+  vals.push(new Date().toISOString());
+  db.prepare(`UPDATE purchases SET ${sets.join(', ')} WHERE id = ?`).run(...vals, p.id);
+  const updated = db.prepare('SELECT * FROM purchases WHERE id = ?').get(p.id);
+  res.json(publicPurchase(updated));
+});
+
+app.delete('/api/purchases/:id', auth, (req, res) => {
+  if (!canPurchases(req.user)) return res.status(403).json({ error: PURCHASE_FORBIDDEN });
+  const p = db
+    .prepare('SELECT * FROM purchases WHERE id = ? AND company_id = ?')
+    .get(req.params.id, req.user.company_id);
+  if (!p) return res.status(404).json({ error: 'Закупка не найдена' });
+  db.prepare('DELETE FROM purchases WHERE id = ?').run(p.id);
+  audit(req.user.company_id, req.user.name, null, 'purchase.deleted', p.title);
+  res.json({ ok: true });
+});
+
+// ---------- объекты и календарь (строители + директор) ----------
+const canObjects = (user) => ['director', 'construction'].includes(user.role);
+const OBJECTS_FORBIDDEN = 'Объекты ведут строители или директор';
+
+const publicObject = (o) => ({
+  id: o.id, name: o.name, address: o.address, status: o.status,
+  startDate: o.start_date, endDate: o.end_date, comment: o.comment,
+  createdBy: o.created_by, createdAt: o.created_at, updatedAt: o.updated_at,
+});
+
+app.get('/api/objects', auth, (req, res) => {
+  if (!canObjects(req.user)) return res.status(403).json({ error: OBJECTS_FORBIDDEN });
+  const rows = db
+    .prepare('SELECT * FROM objects WHERE company_id = ? ORDER BY start_date, created_at DESC')
+    .all(req.user.company_id);
+  res.json(rows.map(publicObject));
+});
+
+app.post('/api/objects', auth, (req, res) => {
+  if (!canObjects(req.user)) return res.status(403).json({ error: OBJECTS_FORBIDDEN });
+  const b = req.body || {};
+  if (!String(b.name || '').trim()) return res.status(400).json({ error: 'Укажите название объекта' });
+  const now = new Date().toISOString();
+  const id = crypto.randomUUID();
+  const status = ['planned', 'active', 'done'].includes(b.status) ? b.status : 'planned';
+  db.prepare(
+    `INSERT INTO objects (id, company_id, name, address, status, start_date, end_date, comment, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(id, req.user.company_id, String(b.name).trim(), b.address || '', status, b.startDate || '', b.endDate || '', b.comment || '', req.user.name, now, now);
+  audit(req.user.company_id, req.user.name, null, 'object.created', String(b.name).trim());
+  const o = db.prepare('SELECT * FROM objects WHERE id = ?').get(id);
+  res.json(publicObject(o));
+});
+
+app.patch('/api/objects/:id', auth, (req, res) => {
+  if (!canObjects(req.user)) return res.status(403).json({ error: OBJECTS_FORBIDDEN });
+  const o = db
+    .prepare('SELECT * FROM objects WHERE id = ? AND company_id = ?')
+    .get(req.params.id, req.user.company_id);
+  if (!o) return res.status(404).json({ error: 'Объект не найден' });
+  const b = req.body || {};
+  const sets = [];
+  const vals = [];
+  if (b.name !== undefined) { sets.push('name = ?'); vals.push(String(b.name).trim() || o.name); }
+  if (b.address !== undefined) { sets.push('address = ?'); vals.push(b.address || ''); }
+  if (b.startDate !== undefined) { sets.push('start_date = ?'); vals.push(b.startDate || ''); }
+  if (b.endDate !== undefined) { sets.push('end_date = ?'); vals.push(b.endDate || ''); }
+  if (b.comment !== undefined) { sets.push('comment = ?'); vals.push(b.comment || ''); }
+  if (b.status !== undefined && ['planned', 'active', 'done'].includes(b.status)) {
+    sets.push('status = ?');
+    vals.push(b.status);
+    audit(req.user.company_id, req.user.name, null, 'object.status', `${o.name}: ${b.status}`);
+  }
+  if (!sets.length) return res.json(publicObject(o));
+  sets.push('updated_at = ?');
+  vals.push(new Date().toISOString());
+  db.prepare(`UPDATE objects SET ${sets.join(', ')} WHERE id = ?`).run(...vals, o.id);
+  const updated = db.prepare('SELECT * FROM objects WHERE id = ?').get(o.id);
+  res.json(publicObject(updated));
+});
+
+app.delete('/api/objects/:id', auth, (req, res) => {
+  if (!canObjects(req.user)) return res.status(403).json({ error: OBJECTS_FORBIDDEN });
+  const o = db
+    .prepare('SELECT * FROM objects WHERE id = ? AND company_id = ?')
+    .get(req.params.id, req.user.company_id);
+  if (!o) return res.status(404).json({ error: 'Объект не найден' });
+  db.prepare('DELETE FROM objects WHERE id = ?').run(o.id);
+  audit(req.user.company_id, req.user.name, null, 'object.deleted', o.name);
+  res.json({ ok: true });
 });
 
 app.listen(PORT, () => {

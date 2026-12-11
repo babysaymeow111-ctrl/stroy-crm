@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '../api/client.js';
+import { api, isNative, getApiBase, setApiBase } from '../api/client.js';
 import Icon from '../components/Icon.jsx';
 
 // Настройки компании для директора (этап 3 роадмапа):
@@ -10,6 +10,9 @@ export default function Settings() {
   const [busy, setBusy] = useState(false);
   const [hookUrl, setHookUrl] = useState('');
   const [copied, setCopied] = useState(false);
+  const native = isNative();
+  const [serverUrl, setServerUrl] = useState(native ? getApiBase() : '');
+  const [serverSaved, setServerSaved] = useState(false);
 
   const reload = useCallback(async () => {
     try {
@@ -62,6 +65,46 @@ export default function Settings() {
       </div>
 
       {error && <div className="login-error" style={{ marginBottom: 12 }}>{error}</div>}
+
+      {native && (
+        <div className="table-card" style={{ marginBottom: 20 }}>
+          <div className="table-head-bar">
+            <span className="card-title">Мобильное приложение</span>
+          </div>
+          <div className="settings-block">
+            <p className="settings-hint">
+              Адрес сервера с API. В эмуляторе Android — <code>http://10.0.2.2:3001</code>,
+              на телефоне — IP компьютера в локальной сети (например{' '}
+              <code>http://192.168.1.10:3001</code>).
+            </p>
+            <div className="webhook-add">
+              <input
+                className="input"
+                placeholder="http://192.168.1.10:3001"
+                value={serverUrl}
+                onChange={(e) => {
+                  setServerUrl(e.target.value);
+                  setServerSaved(false);
+                }}
+              />
+              <button
+                className="btn-primary"
+                onClick={() => {
+                  setApiBase(serverUrl.trim());
+                  setServerSaved(true);
+                }}
+              >
+                Сохранить
+              </button>
+            </div>
+            {serverSaved && (
+              <p className="settings-hint" style={{ marginTop: 8 }}>
+                Адрес сохранён. Перезайдите в аккаунт, если данные не обновились.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ---- Открытый API ---- */}
       <div className="table-card" style={{ marginBottom: 20 }}>

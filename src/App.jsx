@@ -8,6 +8,8 @@ import { roleTitle } from './data/users.js';
 import Icon from './components/Icon.jsx';
 import ChangePasswordModal from './components/ChangePasswordModal.jsx';
 import NotificationsBell from './components/NotificationsBell.jsx';
+import { isNative } from './api/client.js';
+import { initPush, stopPush } from './mobile/push.js';
 import Dashboard from './pages/Dashboard.jsx';
 import ModulePage from './pages/ModulePage.jsx';
 import DeptModule from './pages/dept/DeptModule.jsx';
@@ -101,6 +103,12 @@ function Shell() {
   useEffect(() => {
     setMenuOpen(false);
   }, [location.pathname]);
+
+  // push-уведомления на Android: запускаем после входа, глушим при выходе
+  useEffect(() => {
+    if (user && company && isNative()) initPush();
+    if (!user) stopPush();
+  }, [user, company]);
 
   // ждём ответа сервера (проверка сессии, список компаний)
   if (!ready) {

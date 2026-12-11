@@ -174,6 +174,16 @@ db.exec(`
     created_at TEXT NOT NULL
   );
 
+  -- Токены устройств Android для push-уведомлений (мобильное приложение)
+  CREATE TABLE IF NOT EXISTS device_tokens (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    user_username TEXT NOT NULL,
+    token TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (user_username, token)
+  );
+
   CREATE INDEX IF NOT EXISTS idx_users_company ON users(company_id);
   CREATE INDEX IF NOT EXISTS idx_leads_company ON leads(company_id);
   CREATE INDEX IF NOT EXISTS idx_docs_lead ON documents(lead_id);
@@ -183,6 +193,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_objects_company ON objects(company_id);
   CREATE INDEX IF NOT EXISTS idx_comments_lead ON lead_comments(lead_id);
   CREATE INDEX IF NOT EXISTS idx_notifs_user ON notifications(company_id, user_username);
+  CREATE INDEX IF NOT EXISTS idx_device_tokens_user ON device_tokens(company_id, user_username);
 `);
 
 // миграция: сотрудник, созданный директором, обязан сменить пароль при первом входе

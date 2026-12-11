@@ -1,5 +1,25 @@
 // HTTP-клиент СтройCRM API: токен в localStorage, JSON everywhere.
+import { Capacitor } from '@capacitor/core';
+
 const TOKEN_KEY = 'stroycrm:token';
+const API_BASE_KEY = 'stroycrm:apiBase';
+// Для Android-эмулятора 10.0.2.2 — это localhost хост-машины; на реальном
+// устройстве адрес сервера задаётся в настройках (IP компьютера в сети).
+const DEFAULT_NATIVE_BASE = 'http://10.0.2.2:3001';
+
+export const isNative = () => Capacitor.isNativePlatform();
+
+// Базовый URL API: в браузере — относительный (proxy/тот же сервер),
+// в мобильном приложении — абсолютный, настраиваемый.
+export const getApiBase = () => {
+  if (!isNative()) return '';
+  return localStorage.getItem(API_BASE_KEY) || DEFAULT_NATIVE_BASE;
+};
+export const setApiBase = (url) => {
+  const clean = String(url || '').trim().replace(/\/+$/, '');
+  if (clean) localStorage.setItem(API_BASE_KEY, clean);
+  else localStorage.removeItem(API_BASE_KEY);
+};
 
 export const getToken = () => localStorage.getItem(TOKEN_KEY);
 export const setToken = (t) => localStorage.setItem(TOKEN_KEY, t);
@@ -14,7 +34,7 @@ export async function api(path, { method = 'GET', body } = {}) {
 
   let res;
   try {
-    res = await fetch('/api' + path, {
+    res = await fetch(getApiBase() + '/api' + path, {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -41,7 +61,7 @@ export async function api(path, { method = 'GET', body } = {}) {
 
 // Скачать документ с авторизацией → object URL для временной ссылки.
 export async function docFileUrl(docId) {
-  const res = await fetch(`/api/documents/${docId}/file`, {
+  const res = await fetch(`${getApiBase()}/api/documents/${docId}/file`, {
     headers: { Authorization: 'Bearer ' + (getToken() || '') },
   });
   if (!res.ok) throw new Error('Не удалось скачать файл');

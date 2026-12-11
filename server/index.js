@@ -7,8 +7,11 @@ import bcrypt from 'bcryptjs';
 import { readFileSync, writeFileSync, rmSync, existsSync, statSync, copyFileSync } from 'node:fs';
 import { join, basename, extname, dirname } from 'node:path';
 import { execFile } from 'node:child_process';
+import { createSign } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { db, seedIfEmpty, UPLOADS_DIR } from './db.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const PORT = process.env.PORT || 3001;
 const JWT_SECRET = process.env.JWT_SECRET || 'stroycrm-dev-secret-change-me';
@@ -637,7 +640,125 @@ function notify(companyId, username, leadId, text) {
     `INSERT INTO notifications (id, company_id, user_username, lead_id, text, created_at)
      VALUES (?, ?, ?, ?, ?, ?)`
   ).run(crypto.randomUUID(), companyId, username, leadId || null, text, new Date().toISOString());
+  // push на Android-устройства (если настроен Firebase — см. ниже)
+  sendFcmPush(companyId, username, 'СтройCRM', text).catch(() => {});
 }
+
+// ---------- push-уведомления (мобильное приложение) ----------
+// Токены устройств регистрирует приложение (POST /api/push/register).
+// Отправка через FCM HTTP v1: если рядом лежит fcm-service-account.json
+// (ключ сервис-аккаунта Firebase), push уходит устройствам; без него
+// приложение получает события опросом /api/notifications и показывает
+// локальные уведомления.
+let fcmTokenCache = { token: '', exp: 0 };
+
+function loadFcmConfig() {
+  const p = join(__dirname, 'fcm-service-account.json');
+  if (!existsSync(p)) return null;
+  try {
+    return JSON.parse(readFileSync(p, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+async function getFcmAccessToken(cfg) {
+  if (fcmTokenCache.token && Date.now() < fcmTokenCache.exp) return fcmTokenCache.token;
+  const now = Math.floor(Date.now() / 1000);
+  const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+  const claim = Buffer.from(
+    JSON.stringify({
+      iss: cfg.client_email,
+      scope: 'https://www.googleapis.com/auth/firebase.messaging',
+      aud: 'https://oauth2.googleapis.com/token',
+      exp: now + 3600,
+      iat: now,
+    })
+  ).toString('base64url');
+  const signer = createSign('RSA-SHA256');
+  signer.update(`${header}.${claim}`);
+  const sig = signer.sign(cfg.private_key, 'base64url');
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion: `${header}.${claim}.${sig}`,
+    }),
+  });
+  const data = await res.json();
+  if (!data.access_token) throw new Error('FCM: не удалось получить access_token');
+  fcmTokenCache = {
+    token: data.access_token,
+    exp: (now + (data.expires_in || 3600) - 60) * 1000,
+  };
+  return fcmTokenCache.token;
+}
+
+async function sendFcmPush(companyId, username, title, body) {
+  const cfg = loadFcmConfig();
+  if (!cfg || !cfg.project_id) return;
+  const tokens = db
+    .prepare(
+      `SELECT token FROM device_tokens WHERE company_id = ? AND user_username = ?`
+    )
+    .all(companyId, username);
+  if (!tokens.length) return;
+  const accessToken = await getFcmAccessToken(cfg);
+  for (const { token } of tokens) {
+    await fetch(
+      `https://fcm.googleapis.com/v1/projects/${cfg.project_id}/messages:send`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          message: {
+            token,
+            notification: { title, body },
+            android: { priority: 'high' },
+          },
+        }),
+      }
+    ).catch(() => {});
+  }
+}
+
+app.post('/api/push/register', auth, (req, res) => {
+  const { token } = req.body || {};
+  if (!token || typeof token !== 'string') {
+    return res.status(400).json({ error: 'Не передан токен устройства' });
+  }
+  db.prepare(
+    `INSERT INTO device_tokens (id, company_id, user_username, token, created_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (user_username, token) DO UPDATE SET created_at = excluded.created_at`
+  ).run(
+    crypto.randomUUID(),
+    req.user.company_id,
+    req.user.username,
+    token.slice(0, 512),
+    new Date().toISOString()
+  );
+  res.json({ ok: true });
+});
+
+app.delete('/api/push/register', auth, (req, res) => {
+  const { token } = req.body || {};
+  if (token) {
+    db.prepare(`DELETE FROM device_tokens WHERE user_username = ? AND token = ?`).run(
+      req.user.username,
+      String(token)
+    );
+  } else {
+    db.prepare(`DELETE FROM device_tokens WHERE user_username = ?`).run(req.user.username);
+  }
+  res.json({ ok: true });
+});
+
+// ---------- статистика для дашборда директора (этап 1 роадмапа) ----------
 
 app.get('/api/notifications', auth, (req, res) => {
   const rows = db.prepare(

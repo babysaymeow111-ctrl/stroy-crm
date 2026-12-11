@@ -43,16 +43,20 @@ export default function Register({ onBack }) {
     setStep(2);
   };
 
-  const finish = (e) => {
+  const finish = async (e) => {
     e.preventDefault();
     setError('');
     if (selected.size === 0) return setError('Выберите хотя бы один модуль');
-    registerCompany({
-      companyName,
-      modules: selectable.filter((m) => selected.has(m.id)).map((m) => m.id),
-      director: { name: dirName.trim(), username: username.trim(), password },
-    });
-    // после регистрации пользователь становится директором — App покажет оболочку
+    try {
+      await registerCompany({
+        companyName,
+        modules: selectable.filter((m) => selected.has(m.id)).map((m) => m.id),
+        director: { name: dirName.trim(), username: username.trim(), password },
+      });
+      // после регистрации пользователь становится директором — App покажет оболочку
+    } catch (err) {
+      setError(err.message);
+    }
   };
 
   return (

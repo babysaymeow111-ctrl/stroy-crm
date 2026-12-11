@@ -1,0 +1,50 @@
+// Доступ к заявкам и документам через API.
+import { api } from './client.js';
+import { migrateStatus } from '../pages/sales/leadStatus.jsx';
+
+// приведение ответа сервера к форме, которую ждут компоненты
+export const mapLead = (l) => ({
+  id: l.id,
+  ownerUsername: l.owner,
+  ownerName: l.ownerName || l.owner,
+  title: l.title,
+  client: l.client,
+  phone: l.phone,
+  object: l.object,
+  comment: l.comment,
+  status: migrateStatus(l.status),
+  docCount: l.docCount || 0,
+  createdAt: l.createdAt,
+  updatedAt: l.updatedAt,
+});
+
+export const fetchLeads = async () => (await api('/leads')).map(mapLead);
+
+export const createLeadApi = (data) =>
+  api('/leads', { method: 'POST', body: data }).then(mapLead);
+
+export const patchLead = (id, patch) =>
+  api('/leads/' + encodeURIComponent(id), { method: 'PATCH', body: patch }).then(mapLead);
+
+export const deleteLeadApi = (id) =>
+  api('/leads/' + encodeURIComponent(id), { method: 'DELETE' });
+
+export const fetchDocs = (leadId) =>
+  api(`/leads/${encodeURIComponent(leadId)}/documents`);
+
+export const uploadDoc = (leadId, doc) =>
+  api(`/leads/${encodeURIComponent(leadId)}/documents`, { method: 'POST', body: doc });
+
+export const deleteDoc = (leadId, docId) =>
+  api(`/leads/${encodeURIComponent(leadId)}/documents/${encodeURIComponent(docId)}`, {
+    method: 'DELETE',
+  });
+
+// File → data URL (для отправки на сервер)
+export const readFileAsDataUrl = (file) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Не удалось прочитать файл'));
+    reader.readAsDataURL(file);
+  });

@@ -1,18 +1,22 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { DEPARTMENTS } from '../../data/handoff.js';
 import {
-  loadLeads,
-  updateLead,
   leadsForDept,
   canUploadDocs,
-  fileToDoc,
-  addDocument,
-  removeDocument,
   formatSize,
   DOC_ACCEPT,
   DOC_MAX_SIZE,
 } from '../../data/leads.js';
+import {
+  fetchLeads,
+  patchLead,
+  fetchDocs,
+  uploadDoc,
+  deleteDoc,
+  readFileAsDataUrl,
+} from '../../api/leadsApi.js';
+import { docFileUrl } from '../../api/client.js';
 import Icon from '../../components/Icon.jsx';
 
 function fmtDate(iso) {
@@ -34,33 +38,52 @@ const TARGET_STATUS_LABEL = {
 export default function DeptModule({ deptId }) {
   const { user, company } = useAuth();
   const dept = DEPARTMENTS[deptId];
-  const [leads, setLeads] = useState(() =>
-    leadsForDept(loadLeads(company.id), deptId)
-  );
+  const [leads, setLeads] = useState([]);
+  const [docs, setDocs] = useState([]);
   const [docsLeadId, setDocsLeadId] = useState(null);
   const [docError, setDocError] = useState('');
   const fileRef = useRef(null);
 
-  useEffect(() => {
-    setLeads(leadsForDept(loadLeads(company.id), deptId));
-    setDocsLeadId(null);
-  }, [deptId, company.id]);
+  const reload = useCallback(() => {
+    fetchLeads()
+      .then((all) => setLeads(leadsForDept(all, deptId)))
+      .catch(() => {});
+  }, [deptId]);
 
-  // менеджер может менять статусы в общем хранилище — перечитываем
   useEffect(() => {
-    const timer = setInterval(
-      () => setLeads(leadsForDept(loadLeads(company.id), deptId)),
-      4000
-    );
+    reload();
+    setDocsLeadId(null);
+    // менеджер может менять статусы — перечитываем очередь
+    const timer = setInterval(reload, 4000);
     return () => clearInterval(timer);
-  }, [deptId, company.id]);
+  }, [deptId, company.id, reload]);
+
+  const reloadDocs = useCallback(
+    (leadId) => {
+      if (!leadId) return;
+      fetchDocs(leadId).then(setDocs).catch(() => setDocs([]));
+    },
+    []
+  );
 
   if (!dept) return null;
 
-  const returnToWork = (lead) =>
-    setLeads(updateLead(company.id, lead.id, { status: 'work' }));
-  const markDone = (lead) =>
-    setLeads(updateLead(company.id, lead.id, { status: 'done' }));
+  const returnToWork = async (lead) => {
+    try {
+      await patchLead(lead.id, { status: 'work' });
+      await reload();
+    } catch (e) {
+      alert(e.message);
+    }
+  };
+  const markDone = async (lead) => {
+    try {
+      await patchLead(lead.id, { status: 'done' });
+      await reload();
+    } catch (e) {
+      alert(e.message);
+    }
+  };
 
   // документы прикрепляют юристы, бухгалтеры и директор
   const canDocs = canUploadDocs(user);
@@ -68,7 +91,14 @@ export default function DeptModule({ deptId }) {
 
   const openDocs = (lead) => {
     setDocError('');
+    setDocs([]);
     setDocsLeadId(lead.id);
+    reloadDocs(lead.id);
+  };
+
+  const closeDocs = () => {
+    setDocsLeadId(null);
+    setDocError('');
   };
 
   const upload = async (e) => {
@@ -81,16 +111,45 @@ export default function DeptModule({ deptId }) {
       return;
     }
     try {
-      const doc = await fileToDoc(file, user);
-      setLeads(addDocument(company.id, docsLead.id, doc));
-    } catch {
-      setDocError('Не удалось прочитать файл');
+      const dataUrl = await readFileAsDataUrl(file);
+      await uploadDoc(docsLead.id, {
+        name: file.name,
+        mime: file.type || '',
+        size: file.size,
+        dataUrl,
+      });
+      reloadDocs(docsLead.id);
+      await reload();
+    } catch (err) {
+      setDocError(err.message);
     }
   };
 
-  const removeDoc = (docId) => {
-    if (confirm('Удалить документ?'))
-      setLeads(removeDocument(company.id, docsLead.id, docId));
+  const removeDoc = async (docId) => {
+    if (!confirm('Удалить документ?')) return;
+    try {
+      await deleteDoc(docsLead.id, docId);
+      reloadDocs(docsLead.id);
+      await reload();
+    } catch (e) {
+      setDocError(e.message);
+    }
+  };
+
+  // скачивание через API (файл под авторизацией) → временная ссылка
+  const download = async (doc) => {
+    try {
+      const url = await docFileUrl(doc.id);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = doc.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (e) {
+      setDocError(e.message);
+    }
   };
 
   return (
@@ -152,8 +211,8 @@ export default function DeptModule({ deptId }) {
                       onClick={() => openDocs(lead)}
                     >
                       <Icon name="file" />
-                      {(lead.documents || []).length > 0
-                        ? `${lead.documents.length} файл(ов)`
+                      {lead.docCount > 0
+                        ? `${lead.docCount} файл(ов)`
                         : 'Нет файлов'}
                     </button>
                   </td>
@@ -179,7 +238,7 @@ export default function DeptModule({ deptId }) {
         <div
           className="modal-backdrop"
           onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setDocsLeadId(null);
+            if (e.target === e.currentTarget) closeDocs();
           }}
         >
           <div className="modal">
@@ -215,27 +274,26 @@ export default function DeptModule({ deptId }) {
             {docError && <div className="login-error">{docError}</div>}
 
             <div className="doc-list">
-              {(docsLead.documents || []).length === 0 && (
+              {docs.length === 0 && (
                 <div className="doc-empty">Файлы пока не прикреплены.</div>
               )}
-              {(docsLead.documents || []).map((doc) => (
+              {docs.map((doc) => (
                 <div className="doc-row" key={doc.id}>
                   <div className="doc-info">
                     <div className="doc-name">{doc.name}</div>
                     <div className="doc-meta">
                       {formatSize(doc.size)} · {doc.uploadedBy},{' '}
-                      {fmtDate(doc.uploadedAt)}
+                      {fmtDate(doc.createdAt)}
                     </div>
                   </div>
                   <div className="doc-actions">
-                    <a
+                    <button
                       className="icon-btn"
-                      href={doc.dataUrl}
-                      download={doc.name}
                       title="Скачать"
+                      onClick={() => download(doc)}
                     >
                       <Icon name="download" />
-                    </a>
+                    </button>
                     {canDocs && (
                       <button
                         className="icon-btn danger"
@@ -254,7 +312,7 @@ export default function DeptModule({ deptId }) {
               <button
                 type="button"
                 className="btn-secondary"
-                onClick={() => setDocsLeadId(null)}
+                onClick={closeDocs}
               >
                 Закрыть
               </button>

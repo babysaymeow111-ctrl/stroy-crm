@@ -72,9 +72,21 @@ function pageTitle(pathname) {
 }
 
 function Shell() {
-  const { user, company, companies, logout } = useAuth();
+  const { ready, user, company, companies, logout } = useAuth();
   const location = useLocation();
   const [showRegister, setShowRegister] = useState(false);
+
+  // ждём ответа сервера (проверка сессии, список компаний)
+  if (!ready) {
+    return (
+      <div className="login-screen">
+        <div className="login-card" style={{ textAlign: 'center' }}>
+          <h1>СтройCRM</h1>
+          <p className="reg-note">Загрузка…</p>
+        </div>
+      </div>
+    );
+  }
 
   // нет ни одной компании — только регистрация;
   // есть компании, но пользователь не вошёл — вход с выбором компании

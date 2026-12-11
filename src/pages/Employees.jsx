@@ -37,7 +37,7 @@ export default function Employees() {
     setShowForm(true);
   };
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     setError('');
     if (!name.trim()) return setError('Укажите ФИО сотрудника');
@@ -45,19 +45,25 @@ export default function Employees() {
       return setError('Логин: 3–20 символов, латиница, цифры, «_», «-», «.»');
     if (password.length < 4) return setError('Пароль — минимум 4 символа');
     if (!roleOptions.includes(role)) return setError('Выберите роль');
-    const ok = addEmployee({
-      name: name.trim(),
-      username: username.trim(),
-      password,
-      role,
-    });
-    if (!ok) return setError('Такой логин уже занят');
-    setShowForm(false);
+    try {
+      await addEmployee({
+        name: name.trim(),
+        username: username.trim().toLowerCase(),
+        password,
+        role,
+      });
+      setShowForm(false);
+    } catch (err) {
+      setError(err.message);
+    }
   };
 
-  const remove = (emp) => {
-    if (confirm(`Удалить сотрудника ${emp.name} (${emp.username})?`)) {
-      removeEmployee(emp.username);
+  const remove = async (emp) => {
+    if (!confirm(`Удалить сотрудника ${emp.name} (${emp.username})?`)) return;
+    try {
+      await removeEmployee(emp.username);
+    } catch (err) {
+      alert(err.message);
     }
   };
 

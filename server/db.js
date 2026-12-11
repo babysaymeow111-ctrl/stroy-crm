@@ -1,0 +1,119 @@
+// База данных СтройCRM: SQLite (node:sqlite, встроен в Node 22+).
+// Схема мультикомпаннийная: companies → users → leads → documents, плюс audit_log.
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync, existsSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import bcrypt from 'bcryptjs';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const DATA_DIR = join(__dirname, 'data');
+const UPLOADS_DIR = join(__dirname, 'uploads');
+mkdirSync(DATA_DIR, { recursive: true });
+mkdirSync(UPLOADS_DIR, { recursive: true });
+
+export const db = new DatabaseSync(join(DATA_DIR, 'stroycrm.db'));
+
+db.exec(`
+  PRAGMA journal_mode = WAL;
+  PRAGMA foreign_keys = ON;
+
+  CREATE TABLE IF NOT EXISTS companies (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    modules TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    username TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (company_id, username)
+  );
+
+  CREATE TABLE IF NOT EXISTS leads (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    owner TEXT NOT NULL,
+    title TEXT NOT NULL,
+    client TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
+    object TEXT NOT NULL DEFAULT '',
+    comment TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'new',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS documents (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    lead_id TEXT NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    mime TEXT NOT NULL DEFAULT '',
+    size INTEGER NOT NULL DEFAULT 0,
+    stored_path TEXT NOT NULL,
+    uploaded_by TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    company_id TEXT NOT NULL,
+    user_name TEXT NOT NULL,
+    lead_id TEXT,
+    action TEXT NOT NULL,
+    details TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_users_company ON users(company_id);
+  CREATE INDEX IF NOT EXISTS idx_leads_company ON leads(company_id);
+  CREATE INDEX IF NOT EXISTS idx_docs_lead ON documents(lead_id);
+`);
+
+export { UPLOADS_DIR };
+
+// ---------- сид демо-данных (первый запуск) ----------
+const MODS = ['sales', 'legal', 'accounting', 'construction', 'quality'];
+
+export function seedIfEmpty() {
+  const row = db.prepare('SELECT COUNT(*) AS n FROM companies').get();
+  if (row.n > 0) return;
+
+  const now = new Date().toISOString();
+  const companyId = crypto.randomUUID();
+  db.prepare(
+    'INSERT INTO companies (id, name, modules, created_at) VALUES (?, ?, ?, ?)'
+  ).run(companyId, 'СтройГрупп', JSON.stringify(MODS), now);
+
+  const addUser = db.prepare(
+    `INSERT INTO users (id, company_id, name, username, password_hash, role, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  );
+  const hash = (p) => bcrypt.hashSync(p, 10);
+  addUser.run(crypto.randomUUID(), companyId, 'Директор', 'director', hash('director123'), 'director', now);
+  addUser.run(crypto.randomUUID(), companyId, 'Иванов Игорь', 'ivanov', hash('demo123'), 'sales', now);
+  addUser.run(crypto.randomUUID(), companyId, 'Петрова Анна', 'petrova', hash('demo123'), 'sales', now);
+  addUser.run(crypto.randomUUID(), companyId, 'Сидоров Павел', 'sidorov', hash('demo123'), 'sales', now);
+  addUser.run(crypto.randomUUID(), companyId, 'Кузнецова Мария', 'lawyer', hash('demo123'), 'legal', now);
+  addUser.run(crypto.randomUUID(), companyId, 'Смирнова Ольга', 'buh', hash('demo123'), 'accounting', now);
+  addUser.run(crypto.randomUUID(), companyId, 'Фёдоров Андрей', 'stroitel', hash('demo123'), 'construction', now);
+
+  const addLead = db.prepare(
+    `INSERT INTO leads (id, company_id, owner, title, client, phone, object, comment, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  addLead.run(
+    crypto.randomUUID(), companyId, 'petrova',
+    'Забор из профнастила', 'Коледино, уч. 14', '+7 900 123-45-67',
+    'Забор по периметру участка', 'Замер выполнен, ждём смету', 'legal', now, now
+  );
+
+  console.log('[db] seeded demo company СтройГрупп');
+}

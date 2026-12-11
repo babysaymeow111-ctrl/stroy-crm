@@ -1,113 +1,99 @@
-import { createContext, useContext, useState } from 'react';
-import {
-  listCompanies,
-  migrateLegacyCompany,
-  loadCompany,
-  loadUsers,
-  findUser,
-  createCompany,
-  addEmployee as storeAddEmployee,
-  removeEmployee as storeRemoveEmployee,
-} from '../data/store.js';
+import { createContext, useContext, useEffect, useState } from 'react';
+import { api, getToken, setToken, clearToken } from '../api/client.js';
+import { importLegacyOnce } from '../api/legacyImport.js';
 
-const AUTH_KEY = 'stroycrm:auth';
 const AuthContext = createContext(null);
 
-const publicUser = (u) => ({
-  companyId: u.companyId,
-  username: u.username,
-  name: u.name,
-  role: u.role,
-});
-
-const saveSession = (pub) =>
-  localStorage.setItem(AUTH_KEY, JSON.stringify(pub));
-
 export function AuthProvider({ children }) {
-  const [companies, setCompanies] = useState(() => {
-    migrateLegacyCompany();
-    return listCompanies();
-  });
+  // ready: начальная проверка сессии завершена (иначе показываем заставку)
+  const [ready, setReady] = useState(false);
+  const [companies, setCompanies] = useState([]);
+  const [user, setUser] = useState(null);
+  const [company, setCompany] = useState(null);
+  const [employees, setEmployees] = useState([]);
 
-  const [user, setUser] = useState(() => {
+  const refreshCompanies = () =>
+    api('/companies').then(setCompanies).catch(() => {});
+
+  const loadEmployees = async () => {
     try {
-      const saved = JSON.parse(localStorage.getItem(AUTH_KEY) || 'null');
-      if (saved && saved.companyId) {
-        // аккаунт действует, только если компания и пользователь на месте
-        const found = loadUsers(saved.companyId).find(
-          (u) => u.username === saved.username
-        );
-        if (found) return publicUser(found);
-      }
+      setEmployees(await api('/employees'));
     } catch {
-      /* повреждённые данные — игнорируем */
+      setEmployees([]);
     }
-    return null;
-  });
-
-  // счётчик для перерендера после изменения списка сотрудников
-  const [usersVersion, setUsersVersion] = useState(0);
-  void usersVersion;
-
-  // компания, внутри которой работает текущий пользователь
-  const company = user ? loadCompany(user.companyId) : null;
-  const employees = user ? loadUsers(user.companyId) : [];
-
-  const enter = (found) => {
-    const pub = publicUser(found);
-    saveSession(pub);
-    setUser(pub);
-    return pub;
   };
 
+  const applySession = (session) => {
+    setToken(session.token);
+    setUser(session.user);
+    setCompany(session.company);
+    if (session.user.role === 'director') loadEmployees();
+    else setEmployees([]);
+  };
+
+  // старт: перенос старых данных, список компаний, восстановление сессии по токену
+  useEffect(() => {
+    (async () => {
+      await importLegacyOnce();
+      await refreshCompanies();
+      if (getToken()) {
+        try {
+          const me = await api('/me');
+          setUser(me.user);
+          setCompany(me.company);
+          if (me.user.role === 'director') await loadEmployees();
+        } catch {
+          clearToken();
+        }
+      }
+      setReady(true);
+    })();
+  }, []);
+
   // вход в конкретную компанию: каждая компания — отдельный экземпляр CRM
-  const login = (companyId, username, password) => {
-    const found = findUser(companyId, username.trim().toLowerCase(), password);
-    return found ? !!enter(found) : false;
+  const login = async (companyId, username, password) => {
+    const session = await api('/auth/login', {
+      method: 'POST',
+      body: { companyId, username: String(username).trim().toLowerCase(), password },
+    });
+    applySession(session);
   };
 
   const logout = () => {
-    localStorage.removeItem(AUTH_KEY);
+    clearToken();
     setUser(null);
+    setCompany(null);
+    setEmployees([]);
   };
 
   // директор регистрирует компанию и сразу входит как директор
-  const registerCompany = ({ companyName, modules, director }) => {
-    const clean = {
-      ...director,
-      username: director.username.trim().toLowerCase(),
-    };
-    const c = createCompany({
-      companyName: companyName.trim(),
-      modules,
-      director: clean,
+  const registerCompany = async ({ companyName, modules, director }) => {
+    const session = await api('/auth/register', {
+      method: 'POST',
+      body: {
+        companyName: companyName.trim(),
+        modules,
+        director: { ...director, username: director.username.trim().toLowerCase() },
+      },
     });
-    setCompanies(listCompanies());
-    enter({ ...clean, role: 'director', companyId: c.id });
-    return c;
+    applySession(session);
+    await refreshCompanies();
   };
 
-  const addEmployee = (employee) => {
-    if (!user) return false;
-    const ok = storeAddEmployee({
-      ...employee,
-      companyId: user.companyId,
-      username: employee.username.trim().toLowerCase(),
-    });
-    if (ok) setUsersVersion((v) => v + 1);
-    return ok;
+  const addEmployee = async (employee) => {
+    await api('/employees', { method: 'POST', body: employee });
+    await loadEmployees();
   };
 
-  const removeEmployee = (username) => {
-    if (!user) return;
-    storeRemoveEmployee(user.companyId, username);
-    setUsersVersion((v) => v + 1);
-    if (user.username === username) logout();
+  const removeEmployee = async (username) => {
+    await api('/employees/' + encodeURIComponent(username), { method: 'DELETE' });
+    await loadEmployees();
   };
 
   return (
     <AuthContext.Provider
       value={{
+        ready,
         user,
         company,
         companies,
@@ -117,6 +103,7 @@ export function AuthProvider({ children }) {
         registerCompany,
         addEmployee,
         removeEmployee,
+        refreshCompanies,
       }}
     >
       {children}

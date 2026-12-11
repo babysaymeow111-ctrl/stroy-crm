@@ -1,61 +1,80 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { LEAD_STATUS } from './leadStatus.jsx';
+import { leadsForSales } from '../../data/leads.js';
 import {
-  loadLeads,
-  saveLeads,
-  createLead,
-  updateLead,
-  leadsForSales,
-} from '../../data/leads.js';
+  fetchLeads,
+  createLeadApi,
+  patchLead,
+  deleteLeadApi,
+} from '../../api/leadsApi.js';
 import Icon from '../../components/Icon.jsx';
 import LeadForm from './LeadForm.jsx';
 import LeadList from './LeadList.jsx';
 
 export default function SalesModule() {
   const { user, company } = useAuth();
-  const [allLeads, setAllLeads] = useState(() => loadLeads(company.id));
+  const [allLeads, setAllLeads] = useState([]);
   const [filter, setFilter] = useState('all');
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState(null);
 
-  // отделы меняют заявки в общем хранилище — перечитываем, пока открыт модуль
-  useEffect(() => {
-    const timer = setInterval(() => setAllLeads(loadLeads(company.id)), 4000);
-    return () => clearInterval(timer);
+  // отделы меняют заявки на сервере — перечитываем, пока модуль открыт
+  const reload = useCallback(() => {
+    fetchLeads().then(setAllLeads).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    reload();
+    const timer = setInterval(reload, 4000);
+    return () => clearInterval(timer);
+  }, [reload]);
 
   // продавец видит только свои заявки, директор — все
   const leads = useMemo(() => leadsForSales(allLeads, user), [allLeads, user]);
 
-  const addLead = (data) => {
-    const next = [createLead(data, user), ...allLeads];
-    saveLeads(company.id, next);
-    setAllLeads(next);
-    setShowForm(false);
+  const addLead = async (data) => {
+    try {
+      await createLeadApi(data);
+      setShowForm(false);
+      await reload();
+    } catch (e) {
+      alert(e.message);
+    }
   };
 
-  const saveEdit = (id, data) => {
-    setAllLeads(
-      updateLead(company.id, id, {
+  const saveEdit = async (id, data) => {
+    try {
+      await patchLead(id, {
         title: data.title,
         client: data.client,
         phone: data.phone,
         object: data.object,
         comment: data.comment,
-      })
-    );
-    setEditing(null);
+      });
+      setEditing(null);
+      await reload();
+    } catch (e) {
+      alert(e.message);
+    }
   };
 
-  const changeStatus = (id, status) => {
-    setAllLeads(updateLead(company.id, id, { status }));
+  const changeStatus = async (id, status) => {
+    try {
+      await patchLead(id, { status });
+      await reload();
+    } catch (e) {
+      alert(e.message);
+    }
   };
 
-  const removeLead = (id) => {
-    const next = allLeads.filter((l) => l.id !== id);
-    saveLeads(company.id, next);
-    setAllLeads(next);
+  const removeLead = async (id) => {
+    try {
+      await deleteLeadApi(id);
+      await reload();
+    } catch (e) {
+      alert(e.message);
+    }
   };
 
   const visible = useMemo(

@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../auth/AuthContext.jsx';
-import { loadUsers } from '../data/store.js';
+import { api } from '../api/client.js';
 
 export default function Login({ onRegister }) {
   const { companies, login } = useAuth();
@@ -8,19 +8,25 @@ export default function Login({ onRegister }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-
-  const company = companies.find((c) => c.id === companyId);
+  const [demoAccounts, setDemoAccounts] = useState([]);
 
   // подсказка только пока в компании остались демо-аккаунты с demo123
-  const demoAccounts = company
-    ? loadUsers(company.id).filter((u) => u.password === 'demo123')
-    : [];
+  useEffect(() => {
+    setDemoAccounts([]);
+    if (!companyId) return;
+    api(`/companies/${companyId}/demo-accounts`)
+      .then(setDemoAccounts)
+      .catch(() => {});
+  }, [companyId]);
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
+    setError('');
     if (!companyId) return setError('Сначала выберите компанию');
-    if (!login(companyId, username, password)) {
-      setError('Неверный логин или пароль');
+    try {
+      await login(companyId, username, password);
+    } catch (err) {
+      setError(err.message || 'Неверный логин или пароль');
     }
   };
 

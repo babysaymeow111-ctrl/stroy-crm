@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthContext.jsx';
 import { canAccess } from '../data/store.js';
 import { fetchStats } from '../api/leadsApi.js';
 import Icon from '../components/Icon.jsx';
+import { exportExcel } from '../utils/exportExcel.js';
 
 // отделы, у которых уже есть функциональность
 const READY = new Set([
@@ -31,19 +32,6 @@ const STATUS_TITLES = {
 const FUNNEL_ORDER = [
   'new', 'work', 'legal', 'quote', 'contract', 'accounting', 'construction', 'done',
 ];
-
-//CSV-выгрузка для отчётов (открывается в Excel)
-function downloadCsv(filename, head, rows) {
-  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const csv =
-    '\uFEFF' + [head, ...rows].map((r) => r.map(esc).join(';')).join('\r\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-}
 
 // Аналитика для директора (этап 1 роадмапа): воронка и нагрузка
 function DirectorStats() {
@@ -96,16 +84,20 @@ function DirectorStats() {
           <span className="card-title">Нагрузка</span>
           <button
             className="btn-secondary"
-            title="Выгрузить отчёт в Excel (CSV)"
+            title="Выгрузить отчёт в Excel"
             onClick={() =>
-              downloadCsv(
-                'отчёт-нагрузка.csv',
-                ['Менеджер', 'Заявок'],
-                stats.managerLoad.map((m) => [m.name, m.n])
-              )
+              exportExcel('отчёт-нагрузка.xlsx', [
+                {
+                  name: 'Нагрузка',
+                  rows: [
+                    ['Менеджер', 'Заявок'],
+                    ...stats.managerLoad.map((m) => [m.name, m.n]),
+                  ],
+                },
+              ])
             }
           >
-            Отчёт CSV
+            Отчёт Excel
           </button>
         </div>
         <div className="stats-body">

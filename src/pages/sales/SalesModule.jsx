@@ -13,6 +13,7 @@ import LeadForm from './LeadForm.jsx';
 import LeadList from './LeadList.jsx';
 import KanbanBoard from './KanbanBoard.jsx';
 import LeadPanel from '../../components/LeadPanel.jsx';
+import { exportExcel } from '../../utils/exportExcel.js';
 
 export default function SalesModule() {
   const { user, company, employees } = useAuth();
@@ -115,22 +116,21 @@ export default function SalesModule() {
 
   const isDirector = user.role === 'director';
 
-  // выгрузка заявок в CSV (открывается в Excel)
-  const exportCsv = () => {
-    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const head = ['Тема', 'Клиент', 'Телефон', 'Объект', 'Статус', 'Ответственный', 'Срок', 'Создана'];
-    const rows = visible.map((l) => [
-      l.title, l.client, l.phone, l.object,
-      statusInfo(l.status).label, l.ownerName, l.deadline || '',
-      new Date(l.createdAt).toLocaleDateString('ru-RU'),
+  // выгрузка заявок в Excel (.xlsx)
+  const exportExcelLeads = () => {
+    exportExcel(`заявки-${new Date().toISOString().slice(0, 10)}.xlsx`, [
+      {
+        name: 'Заявки',
+        rows: [
+          ['Тема', 'Клиент', 'Телефон', 'Объект', 'Статус', 'Ответственный', 'Срок', 'Создана'],
+          ...visible.map((l) => [
+            l.title, l.client, l.phone, l.object,
+            statusInfo(l.status).label, l.ownerName, l.deadline || '',
+            new Date(l.createdAt).toLocaleDateString('ru-RU'),
+          ]),
+        ],
+      },
     ]);
-    const csv = '\uFEFF' + [head, ...rows].map((r) => r.map(esc).join(';')).join('\r\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `заявки-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   };
 
   return (
@@ -145,7 +145,7 @@ export default function SalesModule() {
           </p>
         </div>
         <div className="page-header-actions">
-          <button className="btn-secondary" onClick={exportCsv} title="Выгрузить в Excel (CSV)">
+          <button className="btn-secondary" onClick={exportExcelLeads} title="Выгрузить в Excel">
             <Icon name="file" />
             Экспорт
           </button>

@@ -1081,6 +1081,17 @@ tbody tr:hover {
   gap: 2px;
 }
 
+.upload-path-row {
+  display: flex;
+  gap: 8px;
+  margin: 6px 0 8px;
+}
+
+.upload-path-input {
+  flex: 1;
+  min-width: 0;
+}
+
 .doc-hint {
   color: var(--ink-muted);
   font-size: 12px;

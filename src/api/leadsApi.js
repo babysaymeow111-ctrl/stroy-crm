@@ -35,6 +35,9 @@ export const fetchDocs = (leadId) =>
 export const uploadDoc = (leadId, doc) =>
   api(`/leads/${encodeURIComponent(leadId)}/documents`, { method: 'POST', body: doc });
 
+export const attachDocByPath = (leadId, path) =>
+  api(`/leads/${encodeURIComponent(leadId)}/documents/by-path`, { method: 'POST', body: { path } });
+
 export const deleteDoc = (leadId, docId) =>
   api(`/leads/${encodeURIComponent(leadId)}/documents/${encodeURIComponent(docId)}`, {
     method: 'DELETE',

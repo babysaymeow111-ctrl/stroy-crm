@@ -14,6 +14,7 @@ import {
   fetchDocs,
   uploadDoc,
   deleteDoc,
+  attachDocByPath,
   readFileAsDataUrl,
 } from '../../api/leadsApi.js';
 import { docFileUrl } from '../../api/client.js';
@@ -44,6 +45,7 @@ export default function DeptModule({ deptId }) {
   const [docError, setDocError] = useState('');
   const [dragOver, setDragOver] = useState(false);
   const [clickSeen, setClickSeen] = useState(false);
+  const [filePath, setFilePath] = useState('');
   const fileRef = useRef(null);
 
   const reload = useCallback(() => {
@@ -95,6 +97,7 @@ export default function DeptModule({ deptId }) {
     setDocError('');
     setDocs([]);
     setClickSeen(false);
+    setFilePath('');
     setDocsLeadId(lead.id);
     reloadDocs(lead.id);
   };
@@ -146,6 +149,20 @@ export default function DeptModule({ deptId }) {
     if (items && items.length) {
       e.preventDefault();
       await handleFile(items[0]);
+    }
+  };
+
+  // прикрепление по пути на диске — запасной способ без окна выбора файла
+  const attachByPath = async () => {
+    if (!docsLead || !filePath.trim()) return;
+    setDocError('');
+    try {
+      await attachDocByPath(docsLead.id, filePath.trim());
+      setFilePath('');
+      reloadDocs(docsLead.id);
+      await reload();
+    } catch (err) {
+      setDocError(err.message);
     }
   };
 
@@ -308,21 +325,32 @@ export default function DeptModule({ deptId }) {
             {canDocs && (
               <div className="upload-fallback">
                 <div className="upload-fallback-title">
-                  Окно выбора файла не появилось?
+                  Прикрепить по пути к файлу (работает всегда)
                 </div>
-                <ol className="upload-fallback-list">
-                  <li>
-                    Откройте приложение в браузере: <b>http://localhost:5173</b> —
-                    там кнопка работает штатно.
-                  </li>
-                  <li>
-                    Или перетащите файл из папки в пунктирную рамку выше.
-                  </li>
-                  <li>
-                    Или скопируйте файл (Ctrl+C в проводнике) и нажмите Ctrl+V в
-                    этом окне.
-                  </li>
-                </ol>
+                <div className="upload-path-row">
+                  <input
+                    className="input upload-path-input"
+                    placeholder="C:\Users\...\документ.pdf"
+                    value={filePath}
+                    onChange={(e) => setFilePath(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') attachByPath();
+                    }}
+                  />
+                  <button
+                    className="btn-secondary"
+                    onClick={attachByPath}
+                    disabled={!filePath.trim()}
+                  >
+                    Прикрепить
+                  </button>
+                </div>
+                <div className="doc-hint">
+                  Как получить путь: в проводнике Windows удерживайте Shift и
+                  щёлкните файлом правой кнопкой → «Копировать как путь», затем
+                  вставьте сюда (Ctrl+V). Также работает перетаскивание файла в
+                  рамку выше и Ctrl+V после Ctrl+C файла.
+                </div>
               </div>
             )}
 

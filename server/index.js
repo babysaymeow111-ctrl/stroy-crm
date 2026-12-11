@@ -4,8 +4,8 @@ import express from 'express';
 import cors from 'cors';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
-import { readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, writeFileSync, rmSync, existsSync, statSync, copyFileSync } from 'node:fs';
+import { join, basename, extname } from 'node:path';
 import { db, seedIfEmpty, UPLOADS_DIR } from './db.js';
 
 const PORT = process.env.PORT || 3001;
@@ -386,6 +386,49 @@ app.post('/api/leads/:id/documents', auth, (req, res) => {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(id, req.user.company_id, lead.id, name.trim(), mime || '', size || 0, storedPath, req.user.name, new Date().toISOString());
   audit(req.user.company_id, req.user.name, lead.id, 'document.uploaded', name.trim());
+
+  const doc = db.prepare('SELECT * FROM documents WHERE id = ?').get(id);
+  res.json(publicDoc(doc));
+});
+
+// Прикрепление файла по пути на диске — работает без диалога выбора файла.
+app.post('/api/leads/:id/documents/by-path', auth, (req, res) => {
+  const lead = db.prepare(
+    'SELECT * FROM leads WHERE id = ? AND company_id = ?'
+  ).get(req.params.id, req.user.company_id);
+  if (!lead) return res.status(404).json({ error: 'Заявка не найдена' });
+  if (!canUploadDocs(req.user)) {
+    return res.status(403).json({ error: 'Загружать документы могут юрист, бухгалтер и директор' });
+  }
+  let filePath = String(req.body?.path || '').trim();
+  if (!filePath) return res.status(400).json({ error: 'Укажите путь к файлу' });
+  // убираем кавычки, если путь скопирован из проводника
+  filePath = filePath.replace(/^"(.*)"$/, '$1');
+  if (!existsSync(filePath) || !statSync(filePath).isFile()) {
+    return res.status(400).json({ error: 'Файл не найден по этому пути' });
+  }
+  const ext = extname(filePath).toLowerCase();
+  if (!DOC_ACCEPT.includes(ext)) {
+    return res.status(400).json({ error: 'Допустимые форматы: PDF, Excel, Word' });
+  }
+  const size = statSync(filePath).size;
+  if (size > DOC_MAX_SIZE) return res.status(400).json({ error: 'Файл больше 2 МБ' });
+
+  const name = basename(filePath);
+  const id = crypto.randomUUID();
+  const storedPath = join(UPLOADS_DIR, `${id}${ext}`);
+  copyFileSync(filePath, storedPath);
+  const mime =
+    ext === '.pdf' ? 'application/pdf'
+    : ext === '.xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    : ext === '.xls' ? 'application/vnd.ms-excel'
+    : ext === '.docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    : 'application/msword';
+  db.prepare(
+    `INSERT INTO documents (id, company_id, lead_id, name, mime, size, stored_path, uploaded_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(id, req.user.company_id, lead.id, name, mime, size, storedPath, req.user.name, new Date().toISOString());
+  audit(req.user.company_id, req.user.name, lead.id, 'document.uploaded', name);
 
   const doc = db.prepare('SELECT * FROM documents WHERE id = ?').get(id);
   res.json(publicDoc(doc));

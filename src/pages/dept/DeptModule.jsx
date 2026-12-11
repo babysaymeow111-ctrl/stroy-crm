@@ -42,6 +42,7 @@ export default function DeptModule({ deptId }) {
   const [docs, setDocs] = useState([]);
   const [docsLeadId, setDocsLeadId] = useState(null);
   const [docError, setDocError] = useState('');
+  const [dragOver, setDragOver] = useState(false);
   const fileRef = useRef(null);
 
   const reload = useCallback(() => {
@@ -101,9 +102,7 @@ export default function DeptModule({ deptId }) {
     setDocError('');
   };
 
-  const upload = async (e) => {
-    const file = e.target.files && e.target.files[0];
-    e.target.value = '';
+  const handleFile = async (file) => {
     if (!file || !docsLead) return;
     setDocError('');
     if (file.size > DOC_MAX_SIZE) {
@@ -123,6 +122,19 @@ export default function DeptModule({ deptId }) {
     } catch (err) {
       setDocError(err.message);
     }
+  };
+
+  const upload = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    await handleFile(file);
+  };
+
+  const onDrop = async (e) => {
+    e.preventDefault();
+    setDragOver(false);
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    await handleFile(file);
   };
 
   const removeDoc = async (docId) => {
@@ -248,7 +260,15 @@ export default function DeptModule({ deptId }) {
             </p>
 
             {canDocs ? (
-              <div className="upload-row">
+              <div
+                className={`upload-row dropzone${dragOver ? ' drag-over' : ''}`}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragOver(true);
+                }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={onDrop}
+              >
                 <button
                   className="btn-primary"
                   onClick={() => fileRef.current && fileRef.current.click()}
@@ -263,7 +283,10 @@ export default function DeptModule({ deptId }) {
                   onChange={upload}
                   hidden
                 />
-                <span className="doc-hint">PDF, Excel, Word — до {formatSize(DOC_MAX_SIZE)}</span>
+                <span className="doc-hint">
+                  PDF, Excel, Word — до {formatSize(DOC_MAX_SIZE)}. Или перетащите
+                  файл в это окно.
+                </span>
               </div>
             ) : (
               <p className="doc-hint">

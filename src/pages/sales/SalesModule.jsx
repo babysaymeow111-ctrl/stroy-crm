@@ -1,32 +1,31 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext.jsx';
-import { LEAD_STATUS, newLead } from './leadStatus.jsx';
+import { LEAD_STATUS, newLead, migrateStatus } from './leadStatus.jsx';
 import LeadForm from './LeadForm.jsx';
 import LeadList from './LeadList.jsx';
 
 const storageKey = (username) => `stroycrm:sales:${username}`;
 
+function loadLeads(key) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(key) || '[]');
+    return raw.map((l) => ({ ...l, status: migrateStatus(l.status) }));
+  } catch {
+    return [];
+  }
+}
+
 export default function SalesModule() {
   const { user } = useAuth();
   const key = storageKey(user.username);
 
-  const [leads, setLeads] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem(key) || '[]');
-    } catch {
-      return [];
-    }
-  });
+  const [leads, setLeads] = useState(() => loadLeads(key));
   const [filter, setFilter] = useState('all');
   const [showForm, setShowForm] = useState(false);
 
   // при смене пользователя (входе) перечитываем его заявки
   useEffect(() => {
-    try {
-      setLeads(JSON.parse(localStorage.getItem(key) || '[]'));
-    } catch {
-      setLeads([]);
-    }
+    setLeads(loadLeads(key));
     setFilter('all');
     setShowForm(false);
   }, [key]);

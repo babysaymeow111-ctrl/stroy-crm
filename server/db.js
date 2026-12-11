@@ -72,9 +72,68 @@ db.exec(`
     created_at TEXT NOT NULL
   );
 
+  -- Сметы и калькуляции
+  CREATE TABLE IF NOT EXISTS estimates (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    client TEXT NOT NULL DEFAULT '',
+    object TEXT NOT NULL DEFAULT '',
+    lead_id TEXT REFERENCES leads(id) ON DELETE SET NULL,
+    status TEXT NOT NULL DEFAULT 'draft', -- draft | sent | approved | rejected
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS estimate_items (
+    id TEXT PRIMARY KEY,
+    estimate_id TEXT NOT NULL REFERENCES estimates(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    unit TEXT NOT NULL DEFAULT 'шт.',
+    qty REAL NOT NULL DEFAULT 0,
+    price REAL NOT NULL DEFAULT 0,
+    sort INTEGER NOT NULL DEFAULT 0
+  );
+
+  -- Закупки и поставки
+  CREATE TABLE IF NOT EXISTS purchases (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    supplier TEXT NOT NULL DEFAULT '',
+    qty TEXT NOT NULL DEFAULT '',
+    needed_date TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'needed', -- needed | ordered | delivered
+    object TEXT NOT NULL DEFAULT '',
+    comment TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  -- Объекты и календарь
+  CREATE TABLE IF NOT EXISTS objects (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    address TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'planned', -- planned | active | done
+    start_date TEXT NOT NULL DEFAULT '',
+    end_date TEXT NOT NULL DEFAULT '',
+    comment TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
   CREATE INDEX IF NOT EXISTS idx_users_company ON users(company_id);
   CREATE INDEX IF NOT EXISTS idx_leads_company ON leads(company_id);
   CREATE INDEX IF NOT EXISTS idx_docs_lead ON documents(lead_id);
+  CREATE INDEX IF NOT EXISTS idx_estimates_company ON estimates(company_id);
+  CREATE INDEX IF NOT EXISTS idx_est_items_estimate ON estimate_items(estimate_id);
+  CREATE INDEX IF NOT EXISTS idx_purchases_company ON purchases(company_id);
+  CREATE INDEX IF NOT EXISTS idx_objects_company ON objects(company_id);
 `);
 
 export { UPLOADS_DIR };

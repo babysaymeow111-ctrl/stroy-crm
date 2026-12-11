@@ -27,6 +27,7 @@ export default function LeadList({
   onStatusChange,
   onEdit,
   onDelete,
+  onOpenDocs,
 }) {
   return (
     <table>
@@ -95,6 +96,14 @@ export default function LeadList({
               </td>
               <td className="td-muted">{fmtDate(lead.createdAt)}</td>
               <td className="td-actions">
+                <button
+                  className="btn-secondary"
+                  title="Документы по заявке"
+                  onClick={() => onOpenDocs && onOpenDocs(lead)}
+                >
+                  <Icon name="file" />
+                  {lead.docCount > 0 ? `${lead.docCount} файл(ов)` : 'Нет файлов'}
+                </button>
                 {editable && (
                   <button
                     className="icon-btn"

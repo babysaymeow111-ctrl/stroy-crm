@@ -1,16 +1,28 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { LEAD_STATUS } from './leadStatus.jsx';
-import { leadsForSales } from '../../data/leads.js';
+import { leadsForSales, formatSize } from '../../data/leads.js';
 import {
   fetchLeads,
   createLeadApi,
   patchLead,
   deleteLeadApi,
+  fetchDocs,
 } from '../../api/leadsApi.js';
+import { docFileUrl } from '../../api/client.js';
 import Icon from '../../components/Icon.jsx';
 import LeadForm from './LeadForm.jsx';
 import LeadList from './LeadList.jsx';
+
+function fmtDate(iso) {
+  return new Date(iso).toLocaleString('ru-RU', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
 
 export default function SalesModule() {
   const { user, company } = useAuth();
@@ -18,6 +30,9 @@ export default function SalesModule() {
   const [filter, setFilter] = useState('all');
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [docsLead, setDocsLead] = useState(null);
+  const [docs, setDocs] = useState([]);
+  const [docsError, setDocsError] = useState('');
 
   // отделы меняют заявки на сервере — перечитываем, пока модуль открыт
   const reload = useCallback(() => {
@@ -74,6 +89,29 @@ export default function SalesModule() {
       await reload();
     } catch (e) {
       alert(e.message);
+    }
+  };
+
+  // документы по заявке: продавец видит, что прикрепил отдел (договор, счёт…)
+  const openDocs = (lead) => {
+    setDocsError('');
+    setDocs([]);
+    setDocsLead(lead);
+    fetchDocs(lead.id).then(setDocs).catch((e) => setDocsError(e.message));
+  };
+
+  const downloadDoc = async (doc) => {
+    try {
+      const url = await docFileUrl(doc.id);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = doc.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (e) {
+      setDocsError(e.message);
     }
   };
 
@@ -141,9 +179,68 @@ export default function SalesModule() {
             onStatusChange={changeStatus}
             onEdit={setEditing}
             onDelete={removeLead}
+            onOpenDocs={openDocs}
           />
         </div>
       </div>
+
+      {docsLead && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setDocsLead(null);
+          }}
+        >
+          <div className="modal">
+            <h2 className="modal-title">Документы: {docsLead.title}</h2>
+            <p className="doc-subtitle">
+              {docsLead.client} · {docsLead.object || 'без адреса'}
+            </p>
+            <p className="doc-hint">
+              Файлы прикрепляют юристы и бухгалтеры. Здесь можно их посмотреть
+              и скачать.
+            </p>
+
+            {docsError && <div className="login-error">{docsError}</div>}
+
+            <div className="doc-list">
+              {docs.length === 0 && (
+                <div className="doc-empty">Отдел ещё не прикрепил файлы.</div>
+              )}
+              {docs.map((doc) => (
+                <div className="doc-row" key={doc.id}>
+                  <div className="doc-info">
+                    <div className="doc-name">{doc.name}</div>
+                    <div className="doc-meta">
+                      {formatSize(doc.size)} · {doc.uploadedBy},{' '}
+                      {fmtDate(doc.createdAt)}
+                    </div>
+                  </div>
+                  <div className="doc-actions">
+                    <button
+                      className="icon-btn"
+                      title="Скачать"
+                      onClick={() => downloadDoc(doc)}
+                    >
+                      <Icon name="download" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setDocsLead(null)}
+              >
+                Закрыть
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showForm && (
         <LeadForm onSubmit={addLead} onCancel={() => setShowForm(false)} />

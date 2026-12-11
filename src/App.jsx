@@ -1,10 +1,19 @@
-import { NavLink, Route, Routes } from 'react-router-dom';
+import { NavLink, Route, Routes, useParams } from 'react-router-dom';
 import { modules } from './modules.js';
 import { AuthProvider, useAuth } from './auth/AuthContext.jsx';
+import { DEPARTMENTS } from './data/handoff.js';
 import Dashboard from './pages/Dashboard.jsx';
 import ModulePage from './pages/ModulePage.jsx';
+import DeptModule from './pages/dept/DeptModule.jsx';
 import Login from './pages/Login.jsx';
 import SalesModule from './pages/sales/SalesModule.jsx';
+
+// модуль-роутер: отдел с входящими заявками или заглушка
+function ModuleRouter() {
+  const { moduleId } = useParams();
+  if (DEPARTMENTS[moduleId]) return <DeptModule deptId={moduleId} />;
+  return <ModulePage />;
+}
 
 export default function App() {
   return (
@@ -48,7 +57,7 @@ function Shell() {
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/module/sales" element={<SalesModule />} />
-          <Route path="/module/:moduleId" element={<ModulePage />} />
+          <Route path="/module/:moduleId" element={<ModuleRouter />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>

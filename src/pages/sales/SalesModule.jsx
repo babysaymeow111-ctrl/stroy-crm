@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { LEAD_STATUS, newLead, migrateStatus } from './leadStatus.jsx';
+import {
+  DEPARTMENTS,
+  STATUS_DEPT,
+  deptKey,
+  forwardToDept,
+  readJson,
+  removeFromDepts,
+  syncHandoff,
+} from '../../data/handoff.js';
 import LeadForm from './LeadForm.jsx';
 import LeadList from './LeadList.jsx';
 
@@ -24,11 +33,17 @@ export default function SalesModule() {
   const [showForm, setShowForm] = useState(false);
 
   // при смене пользователя (входе) перечитываем его заявки
+  // и доотправляем в отделы заявки, которые уже «у отделов»
   useEffect(() => {
-    setLeads(loadLeads(key));
+    const loaded = loadLeads(key);
+    loaded.forEach((l) => {
+      const deptId = STATUS_DEPT[l.status];
+      if (deptId) forwardToDept(l, user, deptId);
+    });
+    setLeads(loaded);
     setFilter('all');
     setShowForm(false);
-  }, [key]);
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const persist = (next) => {
     setLeads(next);
@@ -41,12 +56,38 @@ export default function SalesModule() {
   };
 
   const changeStatus = (id, status) => {
-    persist(leads.map((l) => (l.id === id ? { ...l, status } : l)));
+    const next = leads.map((l) => (l.id === id ? { ...l, status } : l));
+    persist(next);
+    // статус-отдел ⇒ переслать заявку в отдел, иначе — забрать обратно
+    const updated = next.find((l) => l.id === id);
+    syncHandoff(updated, user);
   };
 
   const removeLead = (id) => {
     persist(leads.filter((l) => l.id !== id));
+    removeFromDepts(id);
   };
+
+  // менеджер отслеживает решения отделов: перечитываем заявки,
+  // пока открыт модуль (отделы меняют статус в том же хранилище)
+  useEffect(() => {
+    const timer = setInterval(() => setLeads(loadLeads(key)), 4000);
+    return () => clearInterval(timer);
+  }, [key]);
+
+  // где сейчас находится каждая заявка (в каком отделе)
+  const forwardedTo = useMemo(() => {
+    const map = {};
+    for (const deptId of Object.keys(DEPARTMENTS)) {
+      for (const e of readJson(deptKey(deptId), [])) {
+        map[e.leadId] = {
+          deptTitle: DEPARTMENTS[deptId].title,
+          forwardedAt: e.forwardedAt,
+        };
+      }
+    }
+    return map;
+  }, [leads]);
 
   const visible = useMemo(
     () => (filter === 'all' ? leads : leads.filter((l) => l.status === filter)),
@@ -104,6 +145,7 @@ export default function SalesModule() {
       <LeadList
         leads={visible}
         statuses={LEAD_STATUS}
+        forwardedTo={forwardedTo}
         onStatusChange={changeStatus}
         onDelete={removeLead}
       />

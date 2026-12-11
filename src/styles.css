@@ -409,6 +409,17 @@ body {
   color: #9ca3af;
 }
 
+.lead-forwarded {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #fff7ed;
+  color: #9a3412;
+  border: 1px solid #fed7aa;
+}
+
 .lead-actions {
   display: flex;
   gap: 8px;

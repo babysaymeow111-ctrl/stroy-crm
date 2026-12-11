@@ -10,7 +10,13 @@ function fmtDate(iso) {
   });
 }
 
-export default function LeadList({ leads, statuses, onStatusChange, onDelete }) {
+export default function LeadList({
+  leads,
+  statuses,
+  forwardedTo = {},
+  onStatusChange,
+  onDelete,
+}) {
   if (leads.length === 0) {
     return (
       <div className="placeholder">
@@ -32,6 +38,12 @@ export default function LeadList({ leads, statuses, onStatusChange, onDelete }) 
             </div>
             {lead.comment && <div className="lead-comment">{lead.comment}</div>}
             <div className="lead-date">Создана: {fmtDate(lead.createdAt)}</div>
+            {forwardedTo[lead.id] && (
+              <div className="lead-forwarded">
+                📨 Сейчас в отделе: {forwardedTo[lead.id].deptTitle} · переслано{' '}
+                {fmtDate(forwardedTo[lead.id].forwardedAt)}
+              </div>
+            )}
           </div>
           <div className="lead-actions">
             <select

@@ -302,6 +302,27 @@ export default function DeptModule({ deptId }) {
               </p>
             )}
 
+            {canDocs && (
+              <div className="upload-fallback">
+                <div className="upload-fallback-title">
+                  Окно выбора файла не появилось?
+                </div>
+                <ol className="upload-fallback-list">
+                  <li>
+                    Откройте приложение в браузере: <b>http://localhost:5173</b> —
+                    там кнопка работает штатно.
+                  </li>
+                  <li>
+                    Или перетащите файл из папки в пунктирную рамку выше.
+                  </li>
+                  <li>
+                    Или скопируйте файл (Ctrl+C в проводнике) и нажмите Ctrl+V в
+                    этом окне.
+                  </li>
+                </ol>
+              </div>
+            )}
+
             {docError && <div className="login-error">{docError}</div>}
 
             <div className="doc-list">

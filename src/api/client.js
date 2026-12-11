@@ -34,11 +34,20 @@ export async function api(path, { method = 'GET', body } = {}) {
 
   let res;
   try {
-    res = await fetch(getApiBase() + '/api' + path, {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
+    // таймаут: на реальном телефоне недоступный сервер не должен
+    // подвешивать экран навсегда (AbortController, 8 секунд)
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    try {
+      res = await fetch(getApiBase() + '/api' + path, {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        signal: ctrl.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
   } catch {
     const err = new Error('Сервер недоступен. Запустите API (npm run dev в папке server).');
     err.network = true;

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { modules } from '../modules.js';
+import { isNative, getApiBase, setApiBase } from '../api/client.js';
 
 const USERNAME_RE = /^[a-z0-9_.-]{3,20}$/i;
 
@@ -18,6 +19,8 @@ export default function Register({ onBack }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [password2, setPassword2] = useState('');
+  const native = isNative();
+  const [serverUrl, setServerUrl] = useState(() => (native ? getApiBase() : ''));
 
   const selectable = modules.filter((m) => m.id !== 'dashboard');
   const [selected, setSelected] = useState(() => new Set(selectable.map((m) => m.id)));
@@ -85,6 +88,34 @@ export default function Register({ onBack }) {
             <p className="reg-note">
               Вы станете директором: подключите нужные модули и выдайте роли сотрудникам.
             </p>
+
+            {native && (
+              <div className="field">
+                <label htmlFor="reg-server">Адрес сервера</label>
+                <input
+                  id="reg-server"
+                  value={serverUrl}
+                  onChange={(e) => setServerUrl(e.target.value)}
+                  placeholder="http://192.168.31.137:3001"
+                />
+                <div className="reg-note" style={{ marginTop: 6 }}>
+                  IP компьютера с сервером в локальной сети; в эмуляторе Android —{' '}
+                  <code>http://10.0.2.2:3001</code>. Если список компаний пуст,
+                  укажите адрес здесь.
+                </div>
+                <button
+                  type="button"
+                  className="link-btn"
+                  style={{ marginTop: 6 }}
+                  onClick={() => {
+                    setApiBase(serverUrl.trim());
+                    location.reload();
+                  }}
+                >
+                  Применить адрес и перезагрузить
+                </button>
+              </div>
+            )}
 
             <div className="field">
               <label htmlFor="reg-company">Название компании</label>

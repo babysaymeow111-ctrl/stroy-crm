@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../auth/AuthContext.jsx';
-import { api } from '../api/client.js';
+import { api, isNative, getApiBase, setApiBase } from '../api/client.js';
 
 export default function Login({ onRegister }) {
   const { companies, login } = useAuth();
@@ -9,6 +9,8 @@ export default function Login({ onRegister }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [demoAccounts, setDemoAccounts] = useState([]);
+  const native = isNative();
+  const [serverUrl, setServerUrl] = useState(() => (native ? getApiBase() : ''));
 
   // подсказка только пока в компании остались демо-аккаунты с demo123
   useEffect(() => {
@@ -80,6 +82,40 @@ export default function Login({ onRegister }) {
             placeholder="••••••"
           />
         </div>
+
+        {native && (
+          <div className="field">
+            <label htmlFor="login-server">Адрес сервера</label>
+            <input
+              id="login-server"
+              value={serverUrl}
+              onChange={(e) => setServerUrl(e.target.value)}
+              placeholder="http://192.168.31.137:3001"
+            />
+            <div className="login-hint" style={{ marginTop: 6 }}>
+              IP компьютера с сервером в локальной сети. В эмуляторе Android —{' '}
+              <code>http://10.0.2.2:3001</code>.
+            </div>
+            <button
+              type="button"
+              className="link-btn"
+              style={{ marginTop: 6 }}
+              onClick={() => {
+                setApiBase(serverUrl.trim());
+                location.reload();
+              }}
+            >
+              Применить адрес и перезагрузить
+            </button>
+          </div>
+        )}
+
+        {native && companies.length === 0 && !error && (
+          <div className="login-hint" style={{ marginBottom: 10 }}>
+            Список компаний пуст — проверьте адрес сервера выше и нажмите
+            «Применить адрес и перезагрузить».
+          </div>
+        )}
 
         {error && <div className="login-error">{error}</div>}
 

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "740039371277",
+    "project_id": "stroycrm-7b977",
+    "storage_bucket": "stroycrm-7b977.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:740039371277:android:4280b087fa569f35e7c344",
+        "android_client_info": {
+          "package_name": "ru.stroycrm.mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAVF5PmANWqjlw4MUQDaYraKUP9yNQbcfQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

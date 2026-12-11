@@ -5,7 +5,7 @@ import cors from 'cors';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { readFileSync, writeFileSync, rmSync, existsSync, statSync, copyFileSync } from 'node:fs';
-import { join, basename, extname } from 'node:path';
+import { join, basename, extname, dirname } from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { db, seedIfEmpty, UPLOADS_DIR } from './db.js';
@@ -46,6 +46,7 @@ app.use(express.json({ limit: '4mb' }));
 // ---------- утилиты ----------
 const publicUser = (u) => ({
   id: u.id, companyId: u.company_id, name: u.name, username: u.username, role: u.role,
+  mustChangePassword: !!u.must_change_password,
 });
 const publicCompany = (c) => ({
   id: c.id, name: c.name, modules: JSON.parse(c.modules), createdAt: c.created_at,
@@ -228,6 +229,22 @@ app.get('/api/me', auth, (req, res) => {
   res.json({ user: publicUser(req.user), company: publicCompany(req.company) });
 });
 
+// смена собственного пароля; снимает флаг обязательной смены
+app.post('/api/me/password', auth, (req, res) => {
+  const { currentPassword, newPassword } = req.body || {};
+  if (!bcrypt.compareSync(String(currentPassword || ''), req.user.password_hash)) {
+    return res.status(400).json({ error: 'Текущий пароль неверен' });
+  }
+  const pwd = String(newPassword || '');
+  if (pwd.length < 6) {
+    return res.status(400).json({ error: 'Новый пароль — минимум 6 символов' });
+  }
+  db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?')
+    .run(bcrypt.hashSync(pwd, 10), req.user.id);
+  audit(req.user.company_id, req.user.name, null, 'password.changed', req.user.username);
+  res.json({ ok: true });
+});
+
 // ---------- сотрудники (только директор) ----------
 app.get('/api/employees', auth, (req, res) => {
   if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
@@ -258,8 +275,8 @@ app.post('/api/employees', auth, (req, res) => {
 
   const id = crypto.randomUUID();
   db.prepare(
-    `INSERT INTO users (id, company_id, name, username, password_hash, role, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO users (id, company_id, name, username, password_hash, role, must_change_password, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 1, ?)`
   ).run(id, req.user.company_id, name.trim(), String(username).toLowerCase(), bcrypt.hashSync(password, 10), role, new Date().toISOString());
   audit(req.user.company_id, req.user.name, null, 'employee.added', `${username} (${role})`);
 
@@ -321,14 +338,36 @@ app.patch('/api/leads/:id', auth, (req, res) => {
     return res.status(403).json({ error: 'Заявка сейчас в другом отделе — редактирование недоступно' });
   }
   const b = req.body || {};
+  const details = [];
   const fields = ['title', 'client', 'phone', 'object', 'comment', 'status'];
   const sets = [];
   const vals = [];
   for (const f of fields) {
     if (b[f] !== undefined) { sets.push(`${f} = ?`); vals.push(b[f]); }
   }
+  // директор может передать заявку другому продавцу
+  if (b.owner !== undefined) {
+    if (req.user.role !== 'director') {
+      return res.status(403).json({ error: 'Передать заявку может только директор' });
+    }
+    const target = db.prepare(
+      `SELECT * FROM users WHERE company_id = ? AND username = ? AND role = 'sales'`
+    ).get(req.user.company_id, String(b.owner).toLowerCase());
+    if (!target) {
+      return res.status(400).json({ error: 'Новый ответственный — продавец этой компании' });
+    }
+    if (target.username !== lead.owner) {
+      sets.push('owner = ?');
+      vals.push(target.username);
+      const oldName = db.prepare(
+        'SELECT name FROM users WHERE company_id = ? AND username = ?'
+      ).get(req.user.company_id, lead.owner);
+      details.push(
+        `передача: ${oldName ? oldName.name : lead.owner} → ${target.name}`
+      );
+    }
+  }
   if (!sets.length) return res.status(400).json({ error: 'Нечего обновлять' });
-  const details = [];
   if (b.status && b.status !== lead.status) details.push(`статус: ${lead.status} → ${b.status}`);
   db.prepare(`UPDATE leads SET ${sets.join(', ')}, updated_at = ? WHERE id = ?`)
     .run(...vals, new Date().toISOString(), lead.id);
@@ -786,6 +825,16 @@ app.delete('/api/objects/:id', auth, (req, res) => {
   res.json({ ok: true });
 });
 
-app.listen(PORT, () => {
+// раздача собранного фронтенда (npm run build в корне проекта),
+// чтобы CRM открывалась по IP компьютера из локальной сети
+const DIST_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist');
+if (existsSync(DIST_DIR)) {
+  app.use(express.static(DIST_DIR));
+  app.get(/^(?!\/api\/).*/, (req, res) => {
+    res.sendFile(join(DIST_DIR, 'index.html'));
+  });
+}
+
+app.listen(PORT, '0.0.0.0', () => {
   console.log(`[stroycrm] API на http://localhost:${PORT}`);
 });

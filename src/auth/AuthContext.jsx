@@ -90,6 +90,15 @@ export function AuthProvider({ children }) {
     await loadEmployees();
   };
 
+  // смена собственного пароля (обязательна при первом входе нового сотрудника)
+  const changePassword = async ({ currentPassword, newPassword }) => {
+    await api('/me/password', {
+      method: 'POST',
+      body: { currentPassword, newPassword },
+    });
+    setUser((u) => (u ? { ...u, mustChangePassword: false } : u));
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -103,6 +112,7 @@ export function AuthProvider({ children }) {
         registerCompany,
         addEmployee,
         removeEmployee,
+        changePassword,
         refreshCompanies,
       }}
     >

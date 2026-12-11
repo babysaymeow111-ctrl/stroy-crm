@@ -25,7 +25,7 @@ function fmtDate(iso) {
 }
 
 export default function SalesModule() {
-  const { user, company } = useAuth();
+  const { user, company, employees } = useAuth();
   const [allLeads, setAllLeads] = useState([]);
   const [filter, setFilter] = useState('all');
   const [showForm, setShowForm] = useState(false);
@@ -86,6 +86,17 @@ export default function SalesModule() {
   const removeLead = async (id) => {
     try {
       await deleteLeadApi(id);
+      await reload();
+    } catch (e) {
+      alert(e.message);
+    }
+  };
+
+  // директор передаёт заявку другому продавцу
+  const salesUsers = employees.filter((e) => e.role === 'sales');
+  const reassign = async (leadId, ownerUsername) => {
+    try {
+      await patchLead(leadId, { owner: ownerUsername });
       await reload();
     } catch (e) {
       alert(e.message);
@@ -176,7 +187,9 @@ export default function SalesModule() {
             statuses={LEAD_STATUS}
             isDirector={isDirector}
             currentUser={user}
+            salesUsers={salesUsers}
             onStatusChange={changeStatus}
+            onReassign={isDirector ? reassign : null}
             onEdit={setEditing}
             onDelete={removeLead}
             onOpenDocs={openDocs}

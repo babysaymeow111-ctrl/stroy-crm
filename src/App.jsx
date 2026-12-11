@@ -6,6 +6,7 @@ import { DEPARTMENTS } from './data/handoff.js';
 import { canAccess } from './data/store.js';
 import { roleTitle } from './data/users.js';
 import Icon from './components/Icon.jsx';
+import ChangePasswordModal from './components/ChangePasswordModal.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import ModulePage from './pages/ModulePage.jsx';
 import DeptModule from './pages/dept/DeptModule.jsx';
@@ -122,6 +123,7 @@ function Shell() {
 
   return (
     <div className="app">
+      {user.mustChangePassword && <ChangePasswordModal />}
       <aside className="sidebar" aria-label="Разделы">
         <div>
           <div className="brand">

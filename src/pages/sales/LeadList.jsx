@@ -24,7 +24,9 @@ export default function LeadList({
   statuses,
   isDirector = false,
   currentUser,
+  salesUsers = [],
   onStatusChange,
+  onReassign,
   onEdit,
   onDelete,
   onOpenDocs,
@@ -60,7 +62,26 @@ export default function LeadList({
                 {lead.object && <div className="td-small">{lead.object}</div>}
                 {lead.comment && <div className="td-small">{lead.comment}</div>}
                 {showOwner && (
-                  <div className="td-small">Автор: {lead.ownerName}</div>
+                  <div className="td-small">
+                    Продавец:{' '}
+                    {onReassign && salesUsers.length > 0 ? (
+                      <select
+                        className="status-select"
+                        value={lead.ownerUsername}
+                        onChange={(e) => onReassign(lead.id, e.target.value)}
+                        aria-label="Ответственный продавец"
+                        title="Передать заявку другому продавцу"
+                      >
+                        {salesUsers.map((s) => (
+                          <option key={s.username} value={s.username}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      lead.ownerName
+                    )}
+                  </div>
                 )}
                 {dept && (
                   <div className="td-small">

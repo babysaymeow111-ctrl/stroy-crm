@@ -136,6 +136,17 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_objects_company ON objects(company_id);
 `);
 
+// миграция: сотрудник, созданный директором, обязан сменить пароль при первом входе
+{
+  const cols = db.prepare(`PRAGMA table_info(users)`).all();
+  if (!cols.some((c) => c.name === 'must_change_password')) {
+    db.exec(
+      `ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0`
+    );
+    console.log('[db] migration: users.must_change_password');
+  }
+}
+
 export { UPLOADS_DIR };
 
 // ---------- сид демо-данных (первый запуск) ----------

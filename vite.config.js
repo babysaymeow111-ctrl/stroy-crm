@@ -10,5 +10,9 @@ export default defineConfig({
     proxy: {
       '/api': 'http://localhost:3001',
     },
+    watch: {
+      // временные файлы синхронизатора/git роняют watcher на Windows (EBUSY)
+      ignored: ['**/.*.tmpdir/**', '**/.git/**', '**/dist/**'],
+    },
   },
 });

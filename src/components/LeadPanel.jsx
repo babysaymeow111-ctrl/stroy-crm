@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   fetchDocs,
   fetchHistory,
+  fetchComments,
+  addComment,
   uploadDoc,
   deleteDoc,
   readFileAsDataUrl,
@@ -29,6 +31,7 @@ const ACTION_LABEL = {
   'lead.reassigned': 'Заявка передана',
   'document.uploaded': 'Прикреплён файл',
   'document.removed': 'Удалён файл',
+  'lead.comment': 'Комментарий',
   'password.changed': 'Сменён пароль',
   'employee.added': 'Добавлен сотрудник',
   'employee.removed': 'Удалён сотрудник',
@@ -44,6 +47,8 @@ export default function LeadPanel({
 }) {
   const [docs, setDocs] = useState([]);
   const [history, setHistory] = useState([]);
+  const [comments, setComments] = useState([]);
+  const [commentText, setCommentText] = useState('');
   const [error, setError] = useState('');
   const [dragOver, setDragOver] = useState(false);
   const fileRef = useRef(null);
@@ -56,14 +61,30 @@ export default function LeadPanel({
     fetchHistory(leadId)
       .then(setHistory)
       .catch(() => setHistory([]));
+    fetchComments(leadId).then(setComments).catch(() => setComments([]));
   }, [leadId]);
 
   useEffect(() => {
     setError('');
     setDocs([]);
     setHistory([]);
+    setComments([]);
+    setCommentText('');
     if (leadId) reloadAll();
   }, [leadId, reloadAll]);
+
+  const sendComment = async () => {
+    const text = commentText.trim();
+    if (!text) return;
+    setError('');
+    try {
+      await addComment(lead.id, text);
+      setCommentText('');
+      reloadAll();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
 
   if (!lead) {
     return (
@@ -257,6 +278,42 @@ export default function LeadPanel({
                 </div>
               </div>
             ))}
+          </div>
+        </section>
+
+        <section className="panel-section">
+          <h3>Обсуждение</h3>
+          <div className="comment-list">
+            {comments.length === 0 && (
+              <div className="doc-empty">Сообщений пока нет — начните обсуждение.</div>
+            )}
+            {comments.map((c) => (
+              <div className="comment-item" key={c.id}>
+                <div className="comment-text">{c.text}</div>
+                <div className="history-meta">
+                  {c.userName} · {fmtDate(c.createdAt)}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="comment-form">
+            <textarea
+              className="comment-input"
+              rows={2}
+              placeholder="Написать сообщение отделу…"
+              value={commentText}
+              onChange={(e) => setCommentText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) sendComment();
+              }}
+            />
+            <button
+              className="btn-primary"
+              disabled={!commentText.trim()}
+              onClick={sendComment}
+            >
+              Отправить
+            </button>
           </div>
         </section>
 

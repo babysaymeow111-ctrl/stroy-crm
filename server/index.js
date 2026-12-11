@@ -381,11 +381,27 @@ app.patch('/api/leads/:id', auth, (req, res) => {
     }
   }
   if (!sets.length) return res.status(400).json({ error: 'Нечего обновлять' });
-  if (b.status && b.status !== lead.status) details.push(`статус: ${lead.status} → ${b.status}`);
+  const statusChanged = b.status && b.status !== lead.status;
+  if (statusChanged) details.push(`статус: ${lead.status} → ${b.status}`);
   db.prepare(`UPDATE leads SET ${sets.join(', ')}, updated_at = ? WHERE id = ?`)
     .run(...vals, new Date().toISOString(), lead.id);
   if (details.length) audit(req.user.company_id, req.user.name, lead.id, 'lead.updated', details.join('; '));
   const updated = db.prepare('SELECT * FROM leads WHERE id = ?').get(lead.id);
+  // уведомления: смена статуса и передача заявки (владельцу и директорам)
+  if (statusChanged || b.owner !== undefined) {
+    const targets = new Set([updated.owner]);
+    for (const u of db.prepare(
+      `SELECT username FROM users WHERE company_id = ? AND role = 'director'`
+    ).all(req.user.company_id)) targets.add(u.username);
+    for (const t of targets) {
+      if (t === req.user.username) continue;
+      if (statusChanged) {
+        notify(req.user.company_id, t, lead.id, `Заявка «${updated.title}»: статус → ${b.status}`);
+      } else {
+        notify(req.user.company_id, t, lead.id, `Вам передали заявку «${updated.title}»`);
+      }
+    }
+  }
   res.json(publicLead(updated));
 });
 
@@ -474,6 +490,9 @@ function storeDocument(lead, user, filePath) {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(id, user.company_id, lead.id, name, mime, size, storedPath, user.name, new Date().toISOString());
   audit(user.company_id, user.name, lead.id, 'document.uploaded', name);
+  if (lead.owner && lead.owner !== user.username) {
+    notify(user.company_id, lead.owner, lead.id, `${user.name} прикрепил(а) файл «${name}» к заявке «${lead.title}»`);
+  }
   return db.prepare('SELECT * FROM documents WHERE id = ?').get(id);
 }
 
@@ -560,6 +579,127 @@ app.get('/api/leads/:id/history', auth, (req, res) => {
   res.json(rows.map((r) => ({
     id: r.id, userName: r.user_name, action: r.action, details: r.details, createdAt: r.created_at,
   })));
+});
+
+// ---------- обсуждение внутри заявки (этап 1 роадмапа) ----------
+app.get('/api/leads/:id/comments', auth, (req, res) => {
+  const lead = db.prepare(
+    'SELECT * FROM leads WHERE id = ? AND company_id = ?'
+  ).get(req.params.id, req.user.company_id);
+  if (!lead) return res.status(404).json({ error: 'Заявка не найдена' });
+  const rows = db.prepare(
+    'SELECT * FROM lead_comments WHERE lead_id = ? ORDER BY created_at'
+  ).all(lead.id);
+  res.json(rows.map((c) => ({
+    id: c.id, userName: c.user_name, text: c.text, createdAt: c.created_at,
+  })));
+});
+
+app.post('/api/leads/:id/comments', auth, (req, res) => {
+  const lead = db.prepare(
+    'SELECT * FROM leads WHERE id = ? AND company_id = ?'
+  ).get(req.params.id, req.user.company_id);
+  if (!lead) return res.status(404).json({ error: 'Заявка не найдена' });
+  const { text } = req.body || {};
+  if (!String(text || '').trim()) {
+    return res.status(400).json({ error: 'Комментарий пустой' });
+  }
+  const id = crypto.randomUUID();
+  db.prepare(
+    `INSERT INTO lead_comments (id, company_id, lead_id, user_name, text, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(id, req.user.company_id, lead.id, req.user.name, String(text).trim(), new Date().toISOString());
+  audit(req.user.company_id, req.user.name, lead.id, 'lead.comment', String(text).trim().slice(0, 200));
+  // уведомить владельца и директоров, кроме автора комментария
+  const targets = new Set([lead.owner]);
+  for (const u of db.prepare(
+    `SELECT username FROM users WHERE company_id = ? AND role = 'director'`
+  ).all(req.user.company_id)) targets.add(u.username);
+  for (const t of targets) {
+    if (t !== req.user.username) {
+      notify(req.user.company_id, t, lead.id, `${req.user.name} прокомментировал(а) заявку «${lead.title}»`);
+    }
+  }
+  res.json({ id, userName: req.user.name, text: String(text).trim(), createdAt: new Date().toISOString() });
+});
+
+// ---------- уведомления (этап 1 роадмапа) ----------
+function notify(companyId, username, leadId, text) {
+  if (!username) return;
+  db.prepare(
+    `INSERT INTO notifications (id, company_id, user_username, lead_id, text, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(crypto.randomUUID(), companyId, username, leadId || null, text, new Date().toISOString());
+}
+
+app.get('/api/notifications', auth, (req, res) => {
+  const rows = db.prepare(
+    `SELECT * FROM notifications
+     WHERE company_id = ? AND user_username = ?
+     ORDER BY created_at DESC LIMIT 50`
+  ).all(req.user.company_id, req.user.username);
+  res.json(rows.map((n) => ({
+    id: n.id, leadId: n.lead_id, text: n.text,
+    read: !!n.is_read, createdAt: n.created_at,
+  })));
+});
+
+app.post('/api/notifications/read', auth, (req, res) => {
+  const { ids } = req.body || {};
+  if (Array.isArray(ids) && ids.length) {
+    const stmt = db.prepare(
+      `UPDATE notifications SET is_read = 1
+       WHERE company_id = ? AND user_username = ? AND id = ?`
+    );
+    for (const id of ids) stmt.run(req.user.company_id, req.user.username, String(id));
+  } else {
+    db.prepare(
+      `UPDATE notifications SET is_read = 1 WHERE company_id = ? AND user_username = ?`
+    ).run(req.user.company_id, req.user.username);
+  }
+  res.json({ ok: true });
+});
+
+// ---------- статистика для дашборда директора (этап 1 роадмапа) ----------
+app.get('/api/stats', auth, (req, res) => {
+  if (req.user.role !== 'director' && !canAccess(req.user, req.company, 'sales')) {
+    return res.status(403).json({ error: 'Статистика доступна директору' });
+  }
+  const cid = req.user.company_id;
+
+  const byStatus = db.prepare(
+    'SELECT status, COUNT(*) AS n FROM leads WHERE company_id = ? GROUP BY status'
+  ).all(cid);
+
+  const deptLoad = db.prepare(
+    `SELECT u.name AS dept, COUNT(l.id) AS n
+     FROM leads l
+     LEFT JOIN users u ON u.company_id = l.company_id
+     WHERE l.company_id = ? AND l.status IN ('legal','quote','contract','accounting','construction')
+     GROUP BY l.status`
+  ).all(cid);
+
+  const managerLoad = db.prepare(
+    `SELECT u.name, COUNT(l.id) AS n
+     FROM leads l
+     JOIN users u ON u.company_id = l.company_id AND u.username = l.owner
+     WHERE l.company_id = ?
+     GROUP BY l.owner ORDER BY n DESC`
+  ).all(cid);
+
+  // средний цикл закрытых заявок (дни)
+  const doneRow = db.prepare(
+    `SELECT AVG((julianday(updated_at) - julianday(created_at))) AS avg_days
+     FROM leads WHERE company_id = ? AND status = 'done'`
+  ).get(cid);
+
+  res.json({
+    byStatus: Object.fromEntries(byStatus.map((r) => [r.status, r.n])),
+    deptLoad: deptLoad.map((r) => ({ dept: r.dept, n: r.n })),
+    managerLoad: managerLoad.map((r) => ({ name: r.name, n: r.n })),
+    avgCycleDays: doneRow?.avg_days != null ? Math.round(doneRow.avg_days * 10) / 10 : null,
+    total: byStatus.reduce((s, r) => s + r.n, 0),
+  });
 });
 
 // ---------- сметы и калькуляции (бухгалтерия + директор) ----------

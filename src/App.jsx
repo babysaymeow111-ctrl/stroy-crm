@@ -7,6 +7,7 @@ import { canAccess } from './data/store.js';
 import { roleTitle } from './data/users.js';
 import Icon from './components/Icon.jsx';
 import ChangePasswordModal from './components/ChangePasswordModal.jsx';
+import NotificationsBell from './components/NotificationsBell.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import ModulePage from './pages/ModulePage.jsx';
 import DeptModule from './pages/dept/DeptModule.jsx';
@@ -232,6 +233,7 @@ function Shell() {
             <div className="topbar-title">{pageTitle(location.pathname)}</div>
           </div>
           <div className="topbar-actions">
+            <NotificationsBell />
             <div className="avatar">{initials(user.name)}</div>
           </div>
         </header>

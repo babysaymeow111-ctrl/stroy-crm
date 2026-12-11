@@ -1,7 +1,9 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { modules } from '../modules.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { canAccess } from '../data/store.js';
+import { fetchStats } from '../api/leadsApi.js';
 import Icon from '../components/Icon.jsx';
 
 // отделы, у которых уже есть функциональность
@@ -14,6 +16,94 @@ const READY = new Set([
   'purchases',
   'objects',
 ]);
+
+// человекочитаемые статусы заявок для воронки
+const STATUS_TITLES = {
+  new: 'Новые',
+  work: 'В работе',
+  legal: 'У юриста',
+  quote: 'Смета',
+  contract: 'Договор',
+  accounting: 'У бухгалтера',
+  construction: 'Строительство',
+  done: 'Завершены',
+};
+const FUNNEL_ORDER = [
+  'new', 'work', 'legal', 'quote', 'contract', 'accounting', 'construction', 'done',
+];
+
+// Аналитика для директора (этап 1 роадмапа): воронка и нагрузка
+function DirectorStats() {
+  const [stats, setStats] = useState(null);
+
+  useEffect(() => {
+    fetchStats().then(setStats).catch(() => {});
+    const timer = setInterval(() => {
+      fetchStats().then(setStats).catch(() => {});
+    }, 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  if (!stats) return null;
+  const maxCount = Math.max(1, ...FUNNEL_ORDER.map((s) => stats.byStatus[s] || 0));
+
+  return (
+    <div className="stats-row">
+      <div className="table-card stats-card">
+        <div className="table-head-bar">
+          <span className="card-title">Воронка заявок</span>
+          <span className="stage-badge stage-open">Всего: {stats.total}</span>
+        </div>
+        <div className="stats-body">
+          {FUNNEL_ORDER.filter((s) => stats.byStatus[s] || s === 'new').map((s) => {
+            const n = stats.byStatus[s] || 0;
+            return (
+              <div className="funnel-row" key={s}>
+                <span className="funnel-label">{STATUS_TITLES[s] || s}</span>
+                <span className="funnel-bar-wrap">
+                  <span
+                    className="funnel-bar"
+                    style={{ width: `${Math.round((n / maxCount) * 100)}%` }}
+                  />
+                </span>
+                <span className="funnel-num">{n}</span>
+              </div>
+            );
+          })}
+          <div className="stats-note">
+            Средний цикл закрытых заявок: {stats.avgCycleDays != null
+              ? `${stats.avgCycleDays} дн.`
+              : 'нет закрытых'}
+          </div>
+        </div>
+      </div>
+
+      <div className="table-card stats-card">
+        <div className="table-head-bar">
+          <span className="card-title">Нагрузка</span>
+        </div>
+        <div className="stats-body">
+          <div className="stats-subtitle">По менеджерам</div>
+          {stats.managerLoad.length === 0 && <div className="stats-note">Заявок нет.</div>}
+          {stats.managerLoad.map((m) => (
+            <div className="funnel-row" key={m.name}>
+              <span className="funnel-label">{m.name}</span>
+              <span className="funnel-num">{m.n}</span>
+            </div>
+          ))}
+          <div className="stats-subtitle">По отделам (в очереди)</div>
+          {stats.deptLoad.length === 0 && <div className="stats-note">Очередь пуста.</div>}
+          {stats.deptLoad.map((d) => (
+            <div className="funnel-row" key={d.dept}>
+              <span className="funnel-label">{d.dept}</span>
+              <span className="funnel-num">{d.n}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function Dashboard() {
   const { user, company } = useAuth();
@@ -34,6 +124,8 @@ export default function Dashboard() {
           </p>
         </div>
       </div>
+
+      {isDirector && <DirectorStats />}
 
       <div className="cards-grid">
         {cards.map((m) => (

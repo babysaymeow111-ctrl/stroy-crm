@@ -127,6 +127,27 @@ db.exec(`
     updated_at TEXT NOT NULL
   );
 
+  -- Обсуждения внутри заявки (этап 1 роадмапа)
+  CREATE TABLE IF NOT EXISTS lead_comments (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    lead_id TEXT NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    user_name TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
+  -- Уведомления в интерфейсе (этап 1 роадмапа)
+  CREATE TABLE IF NOT EXISTS notifications (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    user_username TEXT NOT NULL,
+    lead_id TEXT,
+    text TEXT NOT NULL,
+    is_read INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+
   CREATE INDEX IF NOT EXISTS idx_users_company ON users(company_id);
   CREATE INDEX IF NOT EXISTS idx_leads_company ON leads(company_id);
   CREATE INDEX IF NOT EXISTS idx_docs_lead ON documents(lead_id);
@@ -134,6 +155,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_est_items_estimate ON estimate_items(estimate_id);
   CREATE INDEX IF NOT EXISTS idx_purchases_company ON purchases(company_id);
   CREATE INDEX IF NOT EXISTS idx_objects_company ON objects(company_id);
+  CREATE INDEX IF NOT EXISTS idx_comments_lead ON lead_comments(lead_id);
+  CREATE INDEX IF NOT EXISTS idx_notifs_user ON notifications(company_id, user_username);
 `);
 
 // миграция: сотрудник, созданный директором, обязан сменить пароль при первом входе

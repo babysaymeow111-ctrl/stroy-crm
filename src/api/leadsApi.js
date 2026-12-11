@@ -35,6 +35,19 @@ export const fetchDocs = (leadId) =>
 export const fetchHistory = (leadId) =>
   api(`/leads/${encodeURIComponent(leadId)}/history`);
 
+export const fetchComments = (leadId) =>
+  api(`/leads/${encodeURIComponent(leadId)}/comments`);
+
+export const addComment = (leadId, text) =>
+  api(`/leads/${encodeURIComponent(leadId)}/comments`, { method: 'POST', body: { text } });
+
+export const fetchNotifications = () => api('/notifications');
+
+export const markNotificationsRead = (ids) =>
+  api('/notifications/read', { method: 'POST', body: { ids } });
+
+export const fetchStats = () => api('/stats');
+
 export const uploadDoc = (leadId, doc) =>
   api(`/leads/${encodeURIComponent(leadId)}/documents`, { method: 'POST', body: doc });
 

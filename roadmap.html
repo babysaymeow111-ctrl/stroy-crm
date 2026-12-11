@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>СтройCRM — Дорожная карта развития</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  @page { size: A4; margin: 0; }
+  :root{
+    --bg:#ffffff; --bg-side:#f8f8f8; --ink:#050505; --ink2:#777; --ink3:#888;
+    --line:#eeeeee; --line2:#dddddd;
+    --olive:#587950; --olive-d:#3d5635; --olive-pale:#e8ebdd; --olive-h:#47633e;
+    --won-bg:#e8f4e8; --won-ink:#457545; --lost-bg:#fff2f0; --lost-ink:#c45545;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Inter',-apple-system,BlinkMacSystemFont,sans-serif;color:var(--ink);background:#fff;font-size:10.5pt;line-height:1.5}
+  .page{width:210mm;height:296mm;padding:16mm 16mm 14mm;page-break-after:always;position:relative;overflow:hidden}
+  .page:last-child{page-break-after:auto}
+  h1{font-size:30pt;font-weight:800;letter-spacing:-.5px}
+  h2{font-size:19pt;font-weight:700;letter-spacing:-.3px;margin-bottom:2mm}
+  h3{font-size:12pt;font-weight:600;margin-bottom:1.5mm}
+  .accent{color:var(--olive)}
+  .muted{color:var(--ink2)}
+  .rule{height:2px;background:var(--olive);width:22mm;border-radius:2px;margin:4mm 0 6mm}
+  .chip{display:inline-block;background:var(--olive-pale);color:var(--olive-d);border-radius:999px;padding:1mm 3.5mm;font-size:8.5pt;font-weight:600;margin:0 1.5mm 1.5mm 0}
+  .chip.gray{background:#f2f2f2;color:#555}
+  .footer{position:absolute;left:16mm;right:16mm;bottom:8mm;display:flex;justify-content:space-between;font-size:8pt;color:var(--ink3);border-top:1px solid var(--line);padding-top:2.5mm}
+  ul{padding-left:5mm}
+  li{margin-bottom:1.6mm}
+  .cols{display:flex;gap:6mm}
+  .col{flex:1}
+  .card{border:1px solid var(--line);border-radius:3mm;padding:5mm;background:#fff;margin-bottom:4mm}
+  .card.tint{background:var(--bg-side)}
+  .phase{border-left:2.5mm solid var(--olive);border:1px solid var(--line);border-left-width:2.5mm;border-radius:2mm;padding:4.5mm 5mm;margin-bottom:3.5mm}
+  .phase .phead{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:1.5mm}
+  .badge{font-size:8pt;font-weight:700;color:#fff;background:var(--olive);border-radius:999px;padding:1mm 3mm}
+  table{width:100%;border-collapse:collapse;font-size:9.5pt}
+  th{text-align:left;font-weight:600;color:var(--ink2);border-bottom:1px solid var(--line2);padding:2mm 2mm;font-size:8.5pt;text-transform:uppercase;letter-spacing:.4px}
+  td{border-bottom:1px solid var(--line);padding:2.2mm 2mm;vertical-align:top}
+  .tag{display:inline-block;font-size:8pt;font-weight:600;border-radius:999px;padding:.8mm 2.6mm}
+  .tag.done{background:var(--won-bg);color:var(--won-ink)}
+  .tag.next{background:var(--olive-pale);color:var(--olive-d)}
+  .tag.later{background:#f2f2f2;color:#666}
+  .kpi{border:1px solid var(--line);border-radius:3mm;padding:4mm;text-align:center}
+  .kpi .num{font-size:20pt;font-weight:800;color:var(--olive)}
+  .kpi .lbl{font-size:8.5pt;color:var(--ink2)}
+</style>
+</head>
+<body>
+
+<!-- PAGE 1: COVER -->
+<div class="page" style="display:flex;flex-direction:column;justify-content:space-between">
+  <div>
+    <div class="chip">СтройCRM · модульная CRM</div>
+  </div>
+  <div>
+    <h1>Дорожная карта<br><span class="accent">развития CRM</span></h1>
+    <div class="rule"></div>
+    <p class="muted" style="font-size:12pt;max-width:120mm">Презентация текущей версии и план следующих шагов:<br>технологическая и функциональная эволюция продукта.</p>
+    <div style="margin-top:10mm">
+      <span class="chip gray">Версия 1.0</span>
+      <span class="chip gray">Мультикомпанность</span>
+      <span class="chip gray">Модульная архитектура</span>
+    </div>
+  </div>
+  <div class="footer"><span>СтройCRM — дорожная карта</span><span>Декaбрь 2026</span></div>
+</div>
+
+<!-- PAGE 2: STATUS -->
+<div class="page">
+  <h2>Что уже сделано <span class="muted" style="font-weight:500">— текущее состояние</span></h2>
+  <div class="rule"></div>
+  <div class="cols" style="margin-bottom:5mm">
+    <div class="col kpi"><div class="num">6</div><div class="lbl">модулей: продажи, юристы,<br>бухгалтерия, стройка, качество, дашборд</div></div>
+    <div class="col kpi"><div class="num">4</div><div class="lbl">роли: директор, продавец,<br>юрист, бухгалтер, строитель</div></div>
+    <div class="col kpi"><div class="num">N</div><div class="lbl">компаний — каждая<br>независимая инстанция CRM</div></div>
+  </div>
+  <div class="card">
+    <h3>Реализованный функционал</h3>
+    <ul>
+      <li><b>Мультитенантность:</b> директор регистрирует компанию, выбирает нужные модули; каждая компания — отдельное пространство со своими сотрудниками, заявками и правами.</li>
+      <li><b>Регистрация сотрудников</b> и выдача ролей; вход с привязкой к компании; все права — только у директора.</li>
+      <li><b>Маршрутизация заявок:</b> менеджер передаёт заявку в отдел (юристы / бухгалтер / строительство), отдел возвращает в работу или закрывает; менеджер отслеживает статус и «где сейчас заявка» с автообновлением.</li>
+      <li><b>Права редактирования:</b> заявку в чужом отделе редактируют только сотрудники этого отдела и автор-продавец.</li>
+      <li><b>Документы в заявках:</b> юристы и бухгалтеры прикрепляют PDF, Excel, Word.</li>
+      <li><b>UI-дизайн-система:</b> светлый минимализм, таблицы, модалки, индикаторы статусов.</li>
+    </ul>
+  </div>
+  <div class="card tint">
+    <h3>Ключевые ограничения версии 1.0</h3>
+    <ul>
+      <li>Данные хранятся в localStorage браузера — нет общего доступа между устройствами, резервных копий и серверной логики.</li>
+      <li>Нет аналитики, отчётов и уведомлений; нет интеграций с внешними системами.</li>
+    </ul>
+  </div>
+  <div class="footer"><span>СтройCRM — дорожная карта</span><span>2 / 6</span></div>
+</div>
+
+<!-- PAGE 3: TECH -->
+<div class="page">
+  <h2>Технологические шаги <span class="muted" style="font-weight:500">— фундамент продукта</span></h2>
+  <div class="rule"></div>
+  <div class="phase">
+    <div class="phead"><h3>1. Серверная часть и база данных</h3><span class="badge">Этап 1 · 1–2 мес.</span></div>
+    <ul>
+      <li>Backend API (Node.js / Express или NestJS) с мультитенантной моделью: <b>companies → employees → roles → deals → documents</b>.</li>
+      <li>PostgreSQL (или Supabase как ускоренный старт) вместо localStorage: общий доступ, целостность, миграции.</li>
+      <li>Хранилище файлов для документов (S3-совместимое: локальный MinIO или облако) с типами PDF/XLS/DOCX, лимитами и антивирусной проверкой.</li>
+    </ul>
+  </div>
+  <div class="phase">
+    <div class="phead"><h3>2. Аутентификация и безопасность</h3><span class="badge">Этап 1–2</span></div>
+    <ul>
+      <li>JWT-сессии, хэширование паролей (bcrypt), восстановление доступа по e-mail.</li>
+      <li>Ролевая модель на сервере (RBAC): права проверяются на API, а не только в интерфейсе.</li>
+      <li>Аудит-лог действий (кто, когда, что изменил в заявке) — критично для стройки и юрдокументов.</li>
+    </ul>
+  </div>
+  <div class="phase">
+    <div class="phead"><h3>3. Инженерная зрелость</h3><span class="badge">Этап 2–3</span></div>
+    <ul>
+      <li>CI/CD: автоматические сборки, тесты (Vitest/Playwright) и деплой на VPS или облако.</li>
+      <li>Резервное копирование БД, мониторинг (логи, аптайм), staging-контур.</li>
+      <li>Оптимистичная блокировка заявок и real-time-обновления (WebSocket / Supabase Realtime) вместо поллинга каждые 4 секунды.</li>
+    </ul>
+  </div>
+  <div class="footer"><span>СтройCRM — дорожная карта</span><span>3 / 6</span></div>
+</div>
+
+<!-- PAGE 4: FEATURE PHASES -->
+<div class="page">
+  <h2>Функциональные шаги <span class="muted" style="font-weight:500">— по этапам</span></h2>
+  <div class="rule"></div>
+  <div class="phase">
+    <div class="phead"><h3>Этап 1 · Управление и прозрачность</h3><span class="badge">после сервера</span></div>
+    <ul>
+      <li><b>Уведомления</b> в интерфейсе и на e-mail: заявка принята отделом, возвращена, закрыта, просрочен SLA.</li>
+      <li><b>История заявки</b> (timeline): все смены статуса, комментарии, вложения — полная трассируемость.</li>
+      <li><b>Комментарии и обсуждения</b> внутри заявки для сотрудников отдела и автора.</li>
+      <li><b>Дашборд директора:</b> воронка продаж, нагрузка отделов, средний цикл сделки.</li>
+    </ul>
+  </div>
+  <div class="phase">
+    <div class="phead"><h3>Этап 2 · Продуктовость для стройки</h3><span class="badge">следующий квартал</span></div>
+    <ul>
+      <li><b>Канбан-доска</b> заявок с перетаскиванием между этапами — параллельно с таблицей.</li>
+      <li><b>SLA и сроки:</b> дедлайны по отделам, подсветка просрочек, эскалация директору.</li>
+      <li><b>Шаблоны документов</b> (договоры, акты, КП) с автоподстановкой данных клиента.</li>
+      <li><b>Отчёты и экспорт:</b> по менеджерам, отделам, типам объектов; выгрузка Excel/PDF.</li>
+    </ul>
+  </div>
+  <div class="phase">
+    <div class="phead"><h3>Этап 3 · Рост и интеграции</h3><span class="badge">горизонт 6–12 мес.</span></div>
+    <ul>
+      <li><b>Интеграции:</b> телефония (запись звонков), e-mail-переписка по заявкам, 1С (счета и оплаты), электронная подпись документов.</li>
+      <li><b>Мобильный доступ</b> (PWA или приложение) для прорабов и юристов в поле.</li>
+      <li><b>Тарифы и биллинг</b> для SaaS-версии: каждая компания платит за подписку и выбранные модули.</li>
+      <li><b>Открытый API и вебхуки</b> для партнёров-подрядчиков.</li>
+    </ul>
+  </div>
+  <div class="footer"><span>СтройCRM — дорожная карта</span><span>4 / 6</span></div>
+</div>
+
+<!-- PAGE 5: NEW MODULES -->
+<div class="page">
+  <h2>Новые модули <span class="muted" style="font-weight:500">— расширение продуктовой линейки</span></h2>
+  <div class="rule"></div>
+  <p class="muted" style="margin-bottom:4mm">Ключевое преимущество архитектуры: каждый новый отдел — это запись в реестре модулей. Директор включает нужное при регистрации компании, остальные видят только свои разделы.</p>
+  <table>
+    <tr><th style="width:44mm">Модуль</th><th>Функционал</th><th style="width:22mm">Приоритет</th></tr>
+    <tr><td><b>📐 Сметы и калькуляции</b></td><td>Смета по объекту, расчёт материалов и работ, привязка к заявке; история версий смет</td><td><span class="tag next">высокий</span></td></tr>
+    <tr><td><b>📦 Закупки и поставки</b></td><td>Заявки на материалы, поставщики, статусы поставок, связь со сметой и стройкой</td><td><span class="tag next">высокий</span></td></tr>
+    <tr><td><b>🏗️ Объекты и календарь</b></td><td>Карточки строек, этапы и графики (Гант), ответственные, фотоотчёты с площадки</td><td><span class="tag next">высокий</span></td></tr>
+    <tr><td><b>👷 Подрядчики</b></td><td>База подрядчиков, допуски, договоры, рейтинги и история работ по объектам</td><td><span class="tag later">средний</span></td></tr>
+    <tr><td><b>💼 Клиентский портал</b></td><td>Личный кабинет клиента: ход заявки, документы, уведомления; снижает нагрузку на менеджеров</td><td><span class="tag later">средний</span></td></tr>
+    <tr><td><b>👥 Кадры и зарплата</b></td><td>Штат, сдельная оплата по объектам, табели; связано с модулем качества и стройкой</td><td><span class="tag later">средний</span></td></tr>
+    <tr><td><b>🛡️ Технадзор и предписания</b></td><td>Проверки на объекте, дефектные ведомости, контроль устранения — развитие модуля «Качество»</td><td><span class="tag later">низкий</span></td></tr>
+  </table>
+  <div class="card tint" style="margin-top:4mm">
+    <h3>Правило приоритизации</h3>
+    <p class="muted">Новый модуль запускается, если его просят ≥2 компании-клиентов И он логично связывает уже существующие потоки (смета → закупка → стройка). Так не появляется «модули-сироты», и каждое включение приносит ценность.</p>
+  </div>
+  <div class="footer"><span>СтройCRM — дорожная карта</span><span>5 / 8</span></div>
+</div>
+
+<!-- PAGE 6: INTEGRATIONS -->
+<div class="page">
+  <h2>Интеграции <span class="muted" style="font-weight:500">— CRM в центре рабочего процесса</span></h2>
+  <div class="rule"></div>
+  <div class="cols">
+    <div class="col">
+      <div class="card">
+        <h3 class="accent">Волна 1 · коммуникации (3–6 мес.)</h3>
+        <ul>
+          <li><b>Телефония:</b> запись звонков, карточка звонка в заявке (AmoCRM/Sipuni/МТС)</li>
+          <li><b>E-mail:</b> переписка по адресу клиента автоматически привязывается к заявке</li>
+          <li><b>Мессенджеры:</b> уведомления клиенту о статусе заявки в WhatsApp/Telegram</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3 class="accent">Волна 2 · деньги и документы (6–9 мес.)</h3>
+        <ul>
+          <li><b>1С:</b> выгрузка счетов, актов и оплат; сверка с бухгалтерией</li>
+          <li><b>Электронная подпись:</b> подписание договоров и актов прямо из заявки (КриптоПро/Диадок)</li>
+          <li><b>Банки:</b> проверка поступлений по счетам, автопривязка оплаты к заявке</li>
+        </ul>
+      </div>
+    </div>
+    <div class="col">
+      <div class="card">
+        <h3 class="accent">Волна 3 · отраслевые (9–12 мес.)</h3>
+        <ul>
+          <li><b>Карты:</b> метки объектов на карте, маршрут выезда прораба</li>
+          <li><b>Кадастр/ЕГРН:</b> проверка участка и обременений по адресу объекта</li>
+          <li><b>Сметные базы (ФГИС ЦС / ГРАНД-Смета):</b> импорт расценок в модуль «Сметы»</li>
+          <li><b>Домклик/Авито-подобные площадки:</b> лиды автоматически падают в продажи</li>
+        </ul>
+      </div>
+      <div class="card tint">
+        <h3>Принцип интеграций</h3>
+        <p class="muted">Интеграция = событие в CRM ↔ событие во внешней системе. Начинаем с односторонней передачи (CRM → клиент), двусторонний синхрониз — только после подтверждения спроса. Все ключи — на уровне компании, каждая компания подключает своих подрядчиков.</p>
+      </div>
+    </div>
+  </div>
+  <div class="footer"><span>СтройCRM — дорожная карта</span><span>6 / 8</span></div>
+</div>
+
+<!-- PAGE 7: TIMELINE -->
+<div class="page">
+  <h2>План-график <span class="muted" style="font-weight:500">— что и когда</span></h2>
+  <div class="rule"></div>
+  <table>
+    <tr><th style="width:26mm">Срок</th><th>Направление</th><th>Результат</th><th style="width:20mm">Статус</th></tr>
+    <tr><td>0–2 мес.</td><td>Backend: API + PostgreSQL, миграция данных</td><td>Общий доступ для команды, данные не теряются</td><td><span class="tag next">план</span></td></tr>
+    <tr><td>1–2 мес.</td><td>JWT-авторизация, RBAC на сервере, аудит-лог</td><td>Безопасная многопользовательская работа</td><td><span class="tag next">план</span></td></tr>
+    <tr><td>2–3 мес.</td><td>Файловое хранилище, real-time статусы, уведомления</td><td>Документы в облаке, живой статус без перезагрузки</td><td><span class="tag next">план</span></td></tr>
+    <tr><td>3–4 мес.</td><td>Timeline заявки, комментарии, дашборд директора</td><td>Прозрачность и управляемость</td><td><span class="tag later">план</span></td></tr>
+    <tr><td>4–6 мес.</td><td>Канбан, SLA, шаблоны документов, отчёты и экспорт</td><td>Продукт уровня «для реальной стройки»</td><td><span class="tag later">план</span></td></tr>
+    <tr><td>6–12 мес.</td><td>Интеграции (телефония, 1С, e-sign), PWA, биллинг</td><td>Выход в SaaS для внешних компаний</td><td><span class="tag later">план</span></td></tr>
+  </table>
+  <div class="card" style="margin-top:6mm">
+    <h3>Принципы разработки</h3>
+    <ul>
+      <li>Каждый этап — самодостаточная ценность: продукт остаётся рабочим на каждом шаге.</li>
+      <li>Сначала данные и безопасность, потом скорость (real-time) и удобство (канбан).</li>
+      <li>Функции для отделов — только после того, как ядро (заявки + права) надёжно на сервере.</li>
+      <li>Каждая компания-клиент — пилот: фичи проверяются на реальных данных до раскатки на всех.</li>
+    </ul>
+  </div>
+  <div class="footer"><span>СтройCRM — дорожная карта</span><span>7 / 8</span></div>
+</div>
+
+<!-- PAGE 8: NEXT STEPS -->
+<div class="page">
+  <h2>Ближайшие шаги <span class="muted" style="font-weight:500">— с чего начинаем</span></h2>
+  <div class="rule"></div>
+  <div class="cols">
+    <div class="col">
+      <div class="card">
+        <h3 class="accent">Немедленно (эта неделя)</h3>
+        <ul>
+          <li>Зафиксировать API-контракт сущностей (company, employee, deal, document).</li>
+          <li>Выбрать стек бэкенда и хостинг БД.</li>
+          <li>Спроектировать схему PostgreSQL по текущим данным из localStorage.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3 class="accent">Спринт 1–2</h3>
+        <ul>
+          <li>API авторизации и регистрации companies/employees.</li>
+          <li>Перенос чтения/записи заявок на API с сохранением текущего UI.</li>
+          <li>Миграция демо-данных и первая «живая» компания.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="col">
+      <div class="card">
+        <h3 class="accent">Критерии успеха этапа</h3>
+        <ul>
+          <li>Два сотрудника из разных устройств видят одну и ту же заявку.</li>
+          <li>Права проверяются на сервере: подмена роли в UI не даёт прав.</li>
+          <li>Документ заявка-документ переживает перезагрузку и чистку браузера.</li>
+        </ul>
+      </div>
+      <div class="card tint">
+        <h3>Риски и как их снимаем</h3>
+        <ul>
+          <li>Потеря данных при переходе → плавная миграция + экспорт localStorage.</li>
+          <li>Разрастание прав → единая RBAC-модель, только у директора.</li>
+          <li>Сложность интеграций → начинаем с e-mail, телефония и 1С — по спросу клиентов.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div style="margin-top:4mm;border:1px solid var(--line);border-radius:3mm;padding:6mm;background:var(--olive-pale)">
+    <p style="font-size:12pt;font-weight:700;color:var(--olive-d)">Цель года: СтройCRM — надёжная мультикомпаннийная CRM, которой строительная компания может пользоваться каждый день, а директор — управлять бизнесом с одного дашборда.</p>
+  </div>
+  <div class="footer"><span>СтройCRM — дорожная карта</span><span>8 / 8</span></div>
+</div>
+
+</body>
+</html>

@@ -279,20 +279,17 @@ export default function DeptModule({ deptId }) {
                 onDragLeave={() => setDragOver(false)}
                 onDrop={onDrop}
               >
-                <button
-                  className="btn-primary"
-                  onClick={() => fileRef.current && fileRef.current.click()}
-                >
+                <label className="btn-primary upload-btn">
                   <Icon name="upload" />
                   Прикрепить файл
-                </button>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept={DOC_ACCEPT}
-                  onChange={upload}
-                  hidden
-                />
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept={DOC_ACCEPT}
+                    onChange={upload}
+                    className="file-input-overlay"
+                  />
+                </label>
                 <span className="doc-hint">
                   PDF, Excel, Word — до {formatSize(DOC_MAX_SIZE)}. Если окно выбора
                   файла не появилось — перетащите файл в это поле или скопируйте его

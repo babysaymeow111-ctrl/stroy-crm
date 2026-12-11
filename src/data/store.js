@@ -10,12 +10,23 @@ const MODULE_OWNER = {
   objects: 'construction',
 };
 
-// Доступ к модулю: директор — везде внутри компании, сотрудник — в своей роли
-// или в роли-владельце модуля.
+// Дополнительные роли с доступом (зеркало сервера):
+// сметы — продавцы и снабжение; закупки — снабжение;
+// календарь объектов — бухгалтерия, юристы, продавцы, снабжение.
+const MODULE_EXTRA_ROLES = {
+  estimates: ['sales', 'supply'],
+  purchases: ['supply'],
+  objects: ['accounting', 'legal', 'sales', 'supply'],
+};
+
+// Доступ к модулю: директор — везде внутри компании, сотрудник — в своей роли,
+// у роли-владельца модуля или в списке дополнительных ролей.
 export function canAccess(user, company, moduleId) {
   if (!user || !company) return false;
   if (user.companyId && company.id && user.companyId !== company.id) return false;
   if (!company.modules.includes(moduleId)) return false;
   if (user.role === 'director') return true;
-  return user.role === moduleId || MODULE_OWNER[moduleId] === user.role;
+  if (user.role === moduleId) return true;
+  if (MODULE_OWNER[moduleId] === user.role) return true;
+  return (MODULE_EXTRA_ROLES[moduleId] || []).includes(user.role);
 }

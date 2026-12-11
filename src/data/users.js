@@ -7,6 +7,7 @@ export const ROLE_TITLES = {
   legal: 'Юрист',
   construction: 'Строитель',
   quality: 'Специалист по качеству',
+  supply: 'Отдел снабжения',
 };
 
 export const roleTitle = (role) => ROLE_TITLES[role] || role;

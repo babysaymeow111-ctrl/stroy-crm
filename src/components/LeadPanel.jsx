@@ -1,0 +1,285 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  fetchDocs,
+  fetchHistory,
+  uploadDoc,
+  deleteDoc,
+  readFileAsDataUrl,
+} from '../api/leadsApi.js';
+import { docFileUrl } from '../api/client.js';
+import { formatSize, DOC_ACCEPT, DOC_MAX_SIZE } from '../data/leads.js';
+import { statusInfo } from '../pages/sales/leadStatus.jsx';
+import Icon from './Icon.jsx';
+
+function fmtDate(iso) {
+  return new Date(iso).toLocaleString('ru-RU', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+// человекочитаемые названия событий в истории
+const ACTION_LABEL = {
+  'lead.created': 'Заявка создана',
+  'lead.updated': 'Заявка изменена',
+  'lead.deleted': 'Заявка удалена',
+  'lead.reassigned': 'Заявка передана',
+  'document.uploaded': 'Прикреплён файл',
+  'document.removed': 'Удалён файл',
+  'password.changed': 'Сменён пароль',
+  'employee.added': 'Добавлен сотрудник',
+  'employee.removed': 'Удалён сотрудник',
+};
+
+// Правая панель: подробности заявки, документы и история вместо модальных окон.
+export default function LeadPanel({
+  lead,
+  canUpload = false,
+  currentUser,
+  onDocsChanged,
+  onClose,
+}) {
+  const [docs, setDocs] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [error, setError] = useState('');
+  const [dragOver, setDragOver] = useState(false);
+  const fileRef = useRef(null);
+
+  const leadId = lead ? lead.id : null;
+
+  const reloadAll = useCallback(() => {
+    if (!leadId) return;
+    fetchDocs(leadId).then(setDocs).catch(() => setDocs([]));
+    fetchHistory(leadId)
+      .then(setHistory)
+      .catch(() => setHistory([]));
+  }, [leadId]);
+
+  useEffect(() => {
+    setError('');
+    setDocs([]);
+    setHistory([]);
+    if (leadId) reloadAll();
+  }, [leadId, reloadAll]);
+
+  if (!lead) {
+    return (
+      <aside className="lead-panel lead-panel-empty" aria-label="Подробности заявки">
+        <div className="panel-empty-icon">👆</div>
+        <p>
+          Выберите заявку в списке — здесь появятся её подробности, документы
+          и история.
+        </p>
+      </aside>
+    );
+  }
+
+  const handleFile = async (file) => {
+    if (!file) return;
+    setError('');
+    if (file.size > DOC_MAX_SIZE) {
+      setError(`Файл больше ${formatSize(DOC_MAX_SIZE)} — выберите поменьше.`);
+      return;
+    }
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      await uploadDoc(lead.id, {
+        name: file.name,
+        mime: file.type || '',
+        size: file.size,
+        dataUrl,
+      });
+      reloadAll();
+      if (onDocsChanged) onDocsChanged();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const onDrop = (e) => {
+    e.preventDefault();
+    setDragOver(false);
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    handleFile(file);
+  };
+
+  const download = async (doc) => {
+    try {
+      const url = await docFileUrl(doc.id);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = doc.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
+  const remove = async (docId) => {
+    if (!confirm('Удалить документ?')) return;
+    try {
+      await deleteDoc(lead.id, docId);
+      reloadAll();
+      if (onDocsChanged) onDocsChanged();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
+  const canDeleteDoc = (doc) =>
+    currentUser &&
+    (currentUser.role === 'director' || doc.uploadedBy === currentUser.name);
+
+  const status = statusInfo(lead.status);
+
+  return (
+    <aside className="lead-panel" aria-label="Подробности заявки">
+      <div className="panel-head">
+        <div className="panel-title-wrap">
+          <h2 className="panel-title">{lead.title}</h2>
+          <span className="stage-badge stage-open">{status.label}</span>
+        </div>
+        <button
+          className="icon-btn"
+          title="Закрыть панель"
+          aria-label="Закрыть панель"
+          onClick={onClose}
+        >
+          ✕
+        </button>
+      </div>
+
+      <div className="panel-body">
+        <section className="panel-section">
+          <h3>Подробности</h3>
+          <dl className="panel-details">
+            <div>
+              <dt>Продавец</dt>
+              <dd>{lead.ownerName}</dd>
+            </div>
+            <div>
+              <dt>Клиент</dt>
+              <dd>{lead.client || '—'}</dd>
+            </div>
+            <div>
+              <dt>Телефон</dt>
+              <dd>{lead.phone || '—'}</dd>
+            </div>
+            <div>
+              <dt>Объект</dt>
+              <dd>{lead.object || '—'}</dd>
+            </div>
+            <div>
+              <dt>Комментарий</dt>
+              <dd>{lead.comment || '—'}</dd>
+            </div>
+            <div>
+              <dt>Создана</dt>
+              <dd>{fmtDate(lead.createdAt)}</dd>
+            </div>
+            <div>
+              <dt>Обновлена</dt>
+              <dd>{fmtDate(lead.updatedAt)}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section className="panel-section">
+          <h3>Документы</h3>
+          {error && <div className="login-error">{error}</div>}
+          {canUpload && (
+            <div
+              className={'upload-row dropzone' + (dragOver ? ' drag-over' : '')}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(true);
+              }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={onDrop}
+            >
+              <input
+                ref={fileRef}
+                type="file"
+                style={{ display: 'none' }}
+                accept={DOC_ACCEPT}
+                onChange={(e) => {
+                  const f = e.target.files && e.target.files[0];
+                  e.target.value = '';
+                  handleFile(f);
+                }}
+              />
+              <button
+                className="btn-primary"
+                onClick={() => fileRef.current && fileRef.current.click()}
+              >
+                Прикрепить файл
+              </button>
+              <span className="doc-hint">
+                PDF, Excel, Word — до {formatSize(DOC_MAX_SIZE)}
+              </span>
+            </div>
+          )}
+          <div className="doc-list">
+            {docs.length === 0 && (
+              <div className="doc-empty">Файлов пока нет.</div>
+            )}
+            {docs.map((doc) => (
+              <div className="doc-row" key={doc.id}>
+                <div className="doc-info">
+                  <div className="doc-name">{doc.name}</div>
+                  <div className="doc-meta">
+                    {formatSize(doc.size)} · {doc.uploadedBy}, {fmtDate(doc.createdAt)}
+                  </div>
+                </div>
+                <div className="doc-actions">
+                  <button
+                    className="icon-btn"
+                    title="Скачать"
+                    onClick={() => download(doc)}
+                  >
+                    <Icon name="download" />
+                  </button>
+                  {canUpload && canDeleteDoc(doc) && (
+                    <button
+                      className="icon-btn danger"
+                      title="Удалить документ"
+                      onClick={() => remove(doc.id)}
+                    >
+                      <Icon name="trash" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="panel-section">
+          <h3>История</h3>
+          <div className="history-list">
+            {history.length === 0 && (
+              <div className="doc-empty">Событий пока нет.</div>
+            )}
+            {history.map((h) => (
+              <div className="history-item" key={h.id}>
+                <div className="history-action">
+                  {ACTION_LABEL[h.action] || h.action}
+                  {h.details ? `: ${h.details}` : ''}
+                </div>
+                <div className="history-meta">
+                  {h.userName} · {fmtDate(h.createdAt)}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+    </aside>
+  );
+}

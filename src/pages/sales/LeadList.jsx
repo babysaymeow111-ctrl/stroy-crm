@@ -30,7 +30,14 @@ export default function LeadList({
   onEdit,
   onDelete,
   onOpenDocs,
+  onSelect,
+  selectedId,
 }) {
+  const rowClick = (e, lead) => {
+    // клик по кнопкам/селектам внутри строки не выбирает заявку
+    if (e.target.closest('button, select, a')) return;
+    if (onSelect) onSelect(lead);
+  };
   return (
     <table>
       <thead>
@@ -56,7 +63,14 @@ export default function LeadList({
           const showOwner =
             isDirector && currentUser && lead.ownerUsername !== currentUser.username;
           return (
-            <tr key={lead.id}>
+            <tr
+              key={lead.id}
+              className={
+                (onSelect ? 'row-clickable' : '') +
+                (selectedId === lead.id ? ' row-selected' : '')
+              }
+              onClick={(e) => rowClick(e, lead)}
+            >
               <td>
                 <div className="td-strong">{lead.title}</div>
                 {lead.object && <div className="td-small">{lead.object}</div>}

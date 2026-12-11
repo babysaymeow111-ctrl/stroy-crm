@@ -79,11 +79,21 @@ const MODULE_OWNER = {
   objects: 'construction',
 };
 
+// Дополнительные роли с доступом к модулю:
+// сметы используют продавцы и снабжение; закупки — снабжение;
+// календарь объектов видят все отделы.
+const MODULE_EXTRA_ROLES = {
+  estimates: ['sales', 'supply'],
+  purchases: ['supply'],
+  objects: ['accounting', 'legal', 'sales', 'supply'],
+};
+
 function canAccess(user, company, moduleId) {
   if (!company.modules.includes(moduleId)) return false;
   if (user.role === 'director') return true;
   if (user.role === moduleId) return true;
-  return MODULE_OWNER[moduleId] === user.role;
+  if (MODULE_OWNER[moduleId] === user.role) return true;
+  return (MODULE_EXTRA_ROLES[moduleId] || []).includes(user.role);
 }
 
 function canEditLead(lead, user) {
@@ -265,8 +275,11 @@ app.post('/api/employees', auth, (req, res) => {
     return res.status(400).json({ error: 'Логин: 3–20 символов, латиница и цифры' });
   }
   if (String(password).length < 4) return res.status(400).json({ error: 'Пароль минимум 4 символа' });
-  if (!company.modules.includes(role) && role !== 'director') {
-    return res.status(400).json({ error: 'Этот модуль не подключён в компании' });
+  // роль может совпадать с подключённым модулем, быть директором
+  // или ролью снабжения (доступ к сметам, закупкам и объектам)
+  const allowedRoles = ['director', 'supply', ...company.modules];
+  if (!allowedRoles.includes(role)) {
+    return res.status(400).json({ error: 'Эта роль или модуль не подключён в компании' });
   }
   const exists = db.prepare(
     'SELECT id FROM users WHERE company_id = ? AND username = ?'
@@ -550,7 +563,9 @@ app.get('/api/leads/:id/history', auth, (req, res) => {
 });
 
 // ---------- сметы и калькуляции (бухгалтерия + директор) ----------
-const canEstimates = (user) => ['director', 'accounting'].includes(user.role);
+// сметами пользуются бухгалтерия, директор, продавцы и снабжение
+const canEstimates = (user) =>
+  ['director', 'accounting', 'sales', 'supply'].includes(user.role);
 
 const ESTIMATE_FORBIDDEN = 'Сметы ведёт бухгалтерия или директор';
 
@@ -681,7 +696,8 @@ app.delete('/api/estimates/:id', auth, (req, res) => {
 });
 
 // ---------- закупки и поставки (строители + директор) ----------
-const canPurchases = (user) => ['director', 'construction'].includes(user.role);
+const canPurchases = (user) =>
+  ['director', 'construction', 'supply'].includes(user.role);
 const PURCHASE_FORBIDDEN = 'Закупки ведут строители или директор';
 
 const publicPurchase = (p) => ({
@@ -754,7 +770,10 @@ app.delete('/api/purchases/:id', auth, (req, res) => {
 });
 
 // ---------- объекты и календарь (строители + директор) ----------
-const canObjects = (user) => ['director', 'construction'].includes(user.role);
+const canObjects = (user) =>
+  ['director', 'construction', 'accounting', 'legal', 'sales', 'supply'].includes(
+    user.role
+  );
 const OBJECTS_FORBIDDEN = 'Объекты ведут строители или директор';
 
 const publicObject = (o) => ({

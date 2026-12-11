@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, Route, Routes, useParams, useLocation } from 'react-router-dom';
 import { modules } from './modules.js';
 import { AuthProvider, useAuth } from './auth/AuthContext.jsx';
@@ -89,6 +89,12 @@ function Shell() {
   const { ready, user, company, companies, logout } = useAuth();
   const location = useLocation();
   const [showRegister, setShowRegister] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  // при переходе на другую страницу мобильное меню закрывается
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname]);
 
   // ждём ответа сервера (проверка сессии, список компаний)
   if (!ready) {
@@ -124,7 +130,17 @@ function Shell() {
   return (
     <div className="app">
       {user.mustChangePassword && <ChangePasswordModal />}
-      <aside className="sidebar" aria-label="Разделы">
+      {menuOpen && (
+        <div
+          className="sidebar-overlay"
+          onClick={() => setMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+      <aside
+        className={'sidebar' + (menuOpen ? ' open' : '')}
+        aria-label="Разделы"
+      >
         <div>
           <div className="brand">
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -202,7 +218,19 @@ function Shell() {
 
       <div className="main-wrap">
         <header className="topbar">
-          <div className="topbar-title">{pageTitle(location.pathname)}</div>
+          <div className="topbar-left">
+            <button
+              className="burger"
+              aria-label={menuOpen ? 'Закрыть меню' : 'Открыть меню'}
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((v) => !v)}
+            >
+              <span />
+              <span />
+              <span />
+            </button>
+            <div className="topbar-title">{pageTitle(location.pathname)}</div>
+          </div>
           <div className="topbar-actions">
             <div className="avatar">{initials(user.name)}</div>
           </div>

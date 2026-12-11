@@ -855,15 +855,61 @@ tbody tr:hover {
 
 /* ---------- Адаптивность ---------- */
 
-@media (max-width: 900px) {
+@media (max-width: 1100px) {
+  .split-layout {
+    grid-template-columns: minmax(0, 1fr) 330px;
+  }
+}
+
+@media (max-width: 960px) {
   .app {
-    grid-template-columns: 164px 1fr;
+    grid-template-columns: 1fr;
+  }
+
+  /* сайдбар — выезжающее меню по кнопке-бургеру */
+  .sidebar {
+    position: fixed;
+    z-index: 1200;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 264px;
+    overflow-y: auto;
+    transform: translateX(-105%);
+    transition: transform 220ms var(--ease-out);
+  }
+
+  .sidebar.open {
+    transform: translateX(0);
+    box-shadow: var(--shadow-float);
+  }
+
+  .sidebar-overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 1100;
+    background: rgba(5, 5, 5, 0.35);
+  }
+
+  .burger {
+    display: inline-flex;
   }
 
   .topbar,
   .content {
-    padding-left: 20px;
-    padding-right: 20px;
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  /* панель заявки уходит под список */
+  .split-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .lead-panel {
+    position: static;
+    max-height: none;
   }
 
   .cards-grid {
@@ -872,14 +918,6 @@ tbody tr:hover {
 }
 
 @media (max-width: 600px) {
-  .app {
-    grid-template-columns: 1fr;
-  }
-
-  .sidebar {
-    display: none;
-  }
-
   .cards-grid {
     grid-template-columns: 1fr;
   }
@@ -887,6 +925,44 @@ tbody tr:hover {
   .page-header {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .topbar {
+    padding: 0 12px;
+  }
+
+  .content {
+    padding: 16px 12px 32px;
+  }
+
+  .page-title {
+    font-size: 20px;
+  }
+
+  th,
+  td {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .table-head-bar {
+    padding: 12px 14px;
+  }
+
+  /* фильтры прокручиваются горизонтально вместо переноса */
+  .filter-pills {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .filter-pill {
+    flex-shrink: 0;
+  }
+
+  .modal {
+    padding: 18px 16px;
   }
 }
 
@@ -1145,4 +1221,202 @@ tbody tr:hover {
   display: flex;
   gap: 6px;
   flex-shrink: 0;
+}
+
+/* ============================================================
+   Сплит-раскладка: список + правая панель заявки
+   ============================================================ */
+
+.split-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 16px;
+  align-items: start;
+}
+
+/* кликабельные строки таблиц (выбор заявки для панели) */
+.row-clickable {
+  cursor: pointer;
+}
+
+.row-selected {
+  background: #f3f6ee;
+}
+
+.row-selected:hover {
+  background: #eef2e6;
+}
+
+.lead-panel {
+  background: var(--bg-page);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 96px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.lead-panel-empty {
+  padding: 36px 22px;
+  text-align: center;
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+
+.panel-empty-icon {
+  font-size: 22px;
+  margin-bottom: 10px;
+}
+
+.panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-hairline);
+  flex-shrink: 0;
+}
+
+.panel-title-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.panel-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+  word-break: break-word;
+}
+
+.panel-body {
+  padding: 0 16px 12px;
+  overflow-y: auto;
+}
+
+.panel-section {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.panel-section:last-child {
+  border-bottom: none;
+}
+
+.panel-section h3 {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-faint);
+  margin-bottom: 10px;
+}
+
+.panel-details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.panel-details > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.panel-details dt {
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.panel-details dd {
+  color: var(--ink-primary);
+  text-align: right;
+  word-break: break-word;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.history-item {
+  border-left: 2px solid var(--data-pale-olive);
+  padding-left: 10px;
+}
+
+.history-action {
+  font-size: 13px;
+  color: var(--ink-primary);
+  word-break: break-word;
+}
+
+.history-meta {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+
+/* ============================================================
+   Бургер-меню (мобильные)
+   ============================================================ */
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.topbar-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.burger {
+  display: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  width: 36px;
+  height: 36px;
+  padding: 9px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg-page);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.burger span {
+  display: block;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ink-primary);
+}
+
+.sidebar-overlay {
+  display: none;
+}
+
+/* повторные объявления после базовых правил — иначе каскад CSS
+   скрывает бургер и оверлей на мобильных */
+@media (max-width: 960px) {
+  .burger {
+    display: inline-flex;
+  }
+
+  .sidebar-overlay {
+    display: block;
+  }
 }

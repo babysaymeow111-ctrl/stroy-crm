@@ -26,7 +26,13 @@ export default function Employees() {
     );
   }
 
-  const roleOptions = (company?.modules || []).filter((id) => ROLE_TITLES[id]);
+  // роли = подключённые модули компании + снабжение (всегда доступно)
+  const roleOptions = [
+    ...(company?.modules || []).filter((id) => ROLE_TITLES[id]),
+    ...(ROLE_TITLES.supply && !company?.modules?.includes('supply')
+      ? ['supply']
+      : []),
+  ];
 
   const openForm = () => {
     setName('');

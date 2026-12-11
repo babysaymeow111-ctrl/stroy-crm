@@ -137,6 +137,16 @@ export default function DeptModule({ deptId }) {
     await handleFile(file);
   };
 
+  // вставка файла из буфера обмена (Ctrl+V)
+  const onPaste = async (e) => {
+    if (!docsLead) return;
+    const items = e.clipboardData && e.clipboardData.files;
+    if (items && items.length) {
+      e.preventDefault();
+      await handleFile(items[0]);
+    }
+  };
+
   const removeDoc = async (docId) => {
     if (!confirm('Удалить документ?')) return;
     try {
@@ -253,7 +263,7 @@ export default function DeptModule({ deptId }) {
             if (e.target === e.currentTarget) closeDocs();
           }}
         >
-          <div className="modal">
+          <div className="modal" onPaste={onPaste}>
             <h2 className="modal-title">Документы: {docsLead.title}</h2>
             <p className="doc-subtitle">
               {docsLead.client} · {docsLead.object || 'без адреса'}
@@ -284,8 +294,9 @@ export default function DeptModule({ deptId }) {
                   hidden
                 />
                 <span className="doc-hint">
-                  PDF, Excel, Word — до {formatSize(DOC_MAX_SIZE)}. Или перетащите
-                  файл в это окно.
+                  PDF, Excel, Word — до {formatSize(DOC_MAX_SIZE)}. Если окно выбора
+                  файла не появилось — перетащите файл в это поле или скопируйте его
+                  и нажмите Ctrl+V в этом окне.
                 </span>
               </div>
             ) : (

@@ -1,12 +1,13 @@
 import { useState } from 'react';
 
-export default function LeadForm({ onSubmit, onCancel }) {
+export default function LeadForm({ onSubmit, onCancel, initial }) {
   const [form, setForm] = useState({
     title: '',
     client: '',
     phone: '',
     object: '',
     comment: '',
+    ...(initial || {}),
   });
 
   const set = (field) => (e) =>
@@ -26,7 +27,9 @@ export default function LeadForm({ onSubmit, onCancel }) {
       }}
     >
       <form className="modal" onSubmit={submit}>
-        <h2 className="modal-title">Новая заявка</h2>
+        <h2 className="modal-title">
+          {initial ? 'Редактирование заявки' : 'Новая заявка'}
+        </h2>
 
         <div className="field">
           <label htmlFor="lead-title">Тема заявки *</label>

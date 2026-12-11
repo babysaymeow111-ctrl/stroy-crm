@@ -1,4 +1,6 @@
 import Icon from '../../components/Icon.jsx';
+import { statusInfo } from './leadStatus.jsx';
+import { canEditLead, currentDept } from '../../data/leads.js';
 
 function fmtDate(iso) {
   return new Date(iso).toLocaleString('ru-RU', {
@@ -10,11 +12,20 @@ function fmtDate(iso) {
   });
 }
 
+const badgeClass = (status) =>
+  status === 'done'
+    ? 'stage-won'
+    : status === 'lost'
+      ? 'stage-lost'
+      : 'stage-open';
+
 export default function LeadList({
   leads,
   statuses,
-  forwardedTo = {},
+  isDirector = false,
+  currentUser,
   onStatusChange,
+  onEdit,
   onDelete,
 }) {
   return (
@@ -37,17 +48,23 @@ export default function LeadList({
           </tr>
         )}
         {leads.map((lead) => {
-          const fwd = forwardedTo[lead.id];
+          const dept = currentDept(lead);
+          const editable = canEditLead(lead, currentUser);
+          const showOwner =
+            isDirector && currentUser && lead.ownerUsername !== currentUser.username;
           return (
             <tr key={lead.id}>
               <td>
                 <div className="td-strong">{lead.title}</div>
                 {lead.object && <div className="td-small">{lead.object}</div>}
                 {lead.comment && <div className="td-small">{lead.comment}</div>}
-                {fwd && (
+                {showOwner && (
+                  <div className="td-small">Автор: {lead.ownerName}</div>
+                )}
+                {dept && (
                   <div className="td-small">
                     <span className="stage-badge stage-dept">
-                      📨 В отделе: {fwd.deptTitle}
+                      📨 В отделе: {dept.title}
                     </span>
                   </div>
                 )}
@@ -57,30 +74,47 @@ export default function LeadList({
                 {lead.phone && <div className="td-small">{lead.phone}</div>}
               </td>
               <td>
-                <select
-                  className="status-select"
-                  value={lead.status}
-                  onChange={(e) => onStatusChange(lead.id, e.target.value)}
-                  aria-label="Статус заявки"
-                >
-                  {statuses.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.label}
-                    </option>
-                  ))}
-                </select>
+                {editable ? (
+                  <select
+                    className="status-select"
+                    value={lead.status}
+                    onChange={(e) => onStatusChange(lead.id, e.target.value)}
+                    aria-label="Статус заявки"
+                  >
+                    {statuses.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className={'stage-badge ' + badgeClass(lead.status)}>
+                    {statusInfo(lead.status).label}
+                  </span>
+                )}
               </td>
               <td className="td-muted">{fmtDate(lead.createdAt)}</td>
               <td className="td-actions">
-                <button
-                  className="icon-btn danger"
-                  title="Удалить заявку"
-                  onClick={() => {
-                    if (confirm('Удалить заявку?')) onDelete(lead.id);
-                  }}
-                >
-                  <Icon name="trash" />
-                </button>
+                {editable && (
+                  <button
+                    className="icon-btn"
+                    title="Редактировать заявку"
+                    onClick={() => onEdit(lead)}
+                  >
+                    <Icon name="edit" />
+                  </button>
+                )}
+                {editable && (
+                  <button
+                    className="icon-btn danger"
+                    title="Удалить заявку"
+                    onClick={() => {
+                      if (confirm('Удалить заявку?')) onDelete(lead.id);
+                    }}
+                  >
+                    <Icon name="trash" />
+                  </button>
+                )}
               </td>
             </tr>
           );

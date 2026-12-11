@@ -1,94 +1,62 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext.jsx';
-import { LEAD_STATUS, newLead, migrateStatus } from './leadStatus.jsx';
+import { LEAD_STATUS } from './leadStatus.jsx';
 import {
-  DEPARTMENTS,
-  STATUS_DEPT,
-  deptKey,
-  forwardToDept,
-  readJson,
-  removeFromDepts,
-  syncHandoff,
-} from '../../data/handoff.js';
+  loadLeads,
+  saveLeads,
+  createLead,
+  updateLead,
+  leadsForSales,
+} from '../../data/leads.js';
 import Icon from '../../components/Icon.jsx';
 import LeadForm from './LeadForm.jsx';
 import LeadList from './LeadList.jsx';
 
-const storageKey = (username) => `stroycrm:sales:${username}`;
-
-function loadLeads(key) {
-  try {
-    const raw = JSON.parse(localStorage.getItem(key) || '[]');
-    return raw.map((l) => ({ ...l, status: migrateStatus(l.status) }));
-  } catch {
-    return [];
-  }
-}
-
 export default function SalesModule() {
-  const { user } = useAuth();
-  const key = storageKey(user.username);
-
-  const [leads, setLeads] = useState(() => loadLeads(key));
+  const { user, company } = useAuth();
+  const [allLeads, setAllLeads] = useState(() => loadLeads(company.id));
   const [filter, setFilter] = useState('all');
   const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState(null);
 
-  // при смене пользователя (входе) перечитываем его заявки
-  // и доотправляем в отделы заявки, которые уже «у отделов»
+  // отделы меняют заявки в общем хранилище — перечитываем, пока открыт модуль
   useEffect(() => {
-    const loaded = loadLeads(key);
-    loaded.forEach((l) => {
-      const deptId = STATUS_DEPT[l.status];
-      if (deptId) forwardToDept(l, user, deptId);
-    });
-    setLeads(loaded);
-    setFilter('all');
-    setShowForm(false);
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+    const timer = setInterval(() => setAllLeads(loadLeads(company.id)), 4000);
+    return () => clearInterval(timer);
+  }, []);
 
-  const persist = (next) => {
-    setLeads(next);
-    localStorage.setItem(key, JSON.stringify(next));
-  };
+  // продавец видит только свои заявки, директор — все
+  const leads = useMemo(() => leadsForSales(allLeads, user), [allLeads, user]);
 
   const addLead = (data) => {
-    persist([newLead(data), ...leads]);
+    const next = [createLead(data, user), ...allLeads];
+    saveLeads(company.id, next);
+    setAllLeads(next);
     setShowForm(false);
+  };
+
+  const saveEdit = (id, data) => {
+    setAllLeads(
+      updateLead(company.id, id, {
+        title: data.title,
+        client: data.client,
+        phone: data.phone,
+        object: data.object,
+        comment: data.comment,
+      })
+    );
+    setEditing(null);
   };
 
   const changeStatus = (id, status) => {
-    const next = leads.map((l) => (l.id === id ? { ...l, status } : l));
-    persist(next);
-    // статус-отдел ⇒ переслать заявку в отдел, иначе — забрать обратно
-    const updated = next.find((l) => l.id === id);
-    syncHandoff(updated, user);
+    setAllLeads(updateLead(company.id, id, { status }));
   };
 
   const removeLead = (id) => {
-    persist(leads.filter((l) => l.id !== id));
-    removeFromDepts(id);
+    const next = allLeads.filter((l) => l.id !== id);
+    saveLeads(company.id, next);
+    setAllLeads(next);
   };
-
-  // менеджер отслеживает решения отделов: перечитываем заявки,
-  // пока открыт модуль (отделы меняют статус в том же хранилище)
-  useEffect(() => {
-    const timer = setInterval(() => setLeads(loadLeads(key)), 4000);
-    return () => clearInterval(timer);
-  }, [key]);
-
-  // где сейчас находится каждая заявка (в каком отделе)
-  const forwardedTo = useMemo(() => {
-    const map = {};
-    for (const deptId of Object.keys(DEPARTMENTS)) {
-      for (const e of readJson(deptKey(deptId), [])) {
-        map[e.leadId] = {
-          deptTitle: DEPARTMENTS[deptId].title,
-          forwardedAt: e.forwardedAt,
-        };
-      }
-    }
-    return map;
-  }, [leads]);
 
   const visible = useMemo(
     () => (filter === 'all' ? leads : leads.filter((l) => l.status === filter)),
@@ -97,9 +65,12 @@ export default function SalesModule() {
 
   const counts = useMemo(() => {
     const c = { all: leads.length };
-    for (const s of LEAD_STATUS) c[s.id] = leads.filter((l) => l.status === s.id).length;
+    for (const s of LEAD_STATUS)
+      c[s.id] = leads.filter((l) => l.status === s.id).length;
     return c;
   }, [leads]);
+
+  const isDirector = user.role === 'director';
 
   return (
     <>
@@ -107,7 +78,9 @@ export default function SalesModule() {
         <div>
           <h1 className="page-title">Продажи — заявки</h1>
           <p className="subtitle">
-            {user.name} · ваши заявки видят только вы
+            {isDirector
+              ? 'Директор видит заявки всех менеджеров'
+              : `${user.name} · видны только ваши заявки и их статусы`}
           </p>
         </div>
         <button className="btn-primary" onClick={() => setShowForm(true)}>
@@ -135,24 +108,33 @@ export default function SalesModule() {
               </button>
             ))}
           </div>
-          <span className="card-title">Мои заявки</span>
+          <span className="card-title">
+            {isDirector ? 'Все заявки' : 'Мои заявки'}
+          </span>
         </div>
 
         <div className="table-scroll">
           <LeadList
             leads={visible}
             statuses={LEAD_STATUS}
-            forwardedTo={forwardedTo}
+            isDirector={isDirector}
+            currentUser={user}
             onStatusChange={changeStatus}
+            onEdit={setEditing}
             onDelete={removeLead}
           />
         </div>
       </div>
 
       {showForm && (
+        <LeadForm onSubmit={addLead} onCancel={() => setShowForm(false)} />
+      )}
+
+      {editing && (
         <LeadForm
-          onSubmit={addLead}
-          onCancel={() => setShowForm(false)}
+          initial={editing}
+          onSubmit={(data) => saveEdit(editing.id, data)}
+          onCancel={() => setEditing(null)}
         />
       )}
     </>

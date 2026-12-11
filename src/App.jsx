@@ -1,19 +1,48 @@
+import { useState } from 'react';
 import { NavLink, Route, Routes, useParams, useLocation } from 'react-router-dom';
 import { modules } from './modules.js';
 import { AuthProvider, useAuth } from './auth/AuthContext.jsx';
 import { DEPARTMENTS } from './data/handoff.js';
+import { canAccess } from './data/store.js';
+import { roleTitle } from './data/users.js';
 import Icon from './components/Icon.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import ModulePage from './pages/ModulePage.jsx';
 import DeptModule from './pages/dept/DeptModule.jsx';
 import Login from './pages/Login.jsx';
+import Register from './pages/Register.jsx';
+import Employees from './pages/Employees.jsx';
 import SalesModule from './pages/sales/SalesModule.jsx';
 
-// модуль-роутер: отдел с входящими заявками или заглушка
+// модуль-роутер: сотрудники (директор), отдел с заявками или заглушка
 function ModuleRouter() {
   const { moduleId } = useParams();
+  const { user, company } = useAuth();
+
+  if (moduleId === 'employees') {
+    return user.role === 'director' ? <Employees /> : <NoAccess />;
+  }
+  if (!company.modules.includes(moduleId)) {
+    return (
+      <div className="placeholder">
+        <p>Модуль «{modules.find((m) => m.id === moduleId)?.title || moduleId}» не подключён к компании.</p>
+        <p>Директор может подключить его при регистрации или позже.</p>
+      </div>
+    );
+  }
+  if (!canAccess(user, company, moduleId)) return <NoAccess />;
+
   if (DEPARTMENTS[moduleId]) return <DeptModule deptId={moduleId} />;
   return <ModulePage />;
+}
+
+function NoAccess() {
+  return (
+    <div className="placeholder">
+      <p>У вас нет доступа к этому модулю.</p>
+      <p>Роль определяет, какой отдел доступен. Обратитесь к директору.</p>
+    </div>
+  );
 }
 
 export default function App() {
@@ -25,7 +54,7 @@ export default function App() {
 }
 
 function initials(name) {
-  return name
+  return (name || '')
     .split(/\s+/)
     .slice(0, 2)
     .map((w) => w[0] || '')
@@ -36,15 +65,35 @@ function initials(name) {
 function pageTitle(pathname) {
   if (pathname === '/') return 'Главная';
   const id = pathname.replace(/^\/module\//, '');
+  if (id === 'employees') return 'Сотрудники';
   if (DEPARTMENTS[id]) return DEPARTMENTS[id].title;
   const mod = modules.find((m) => m.id === id);
   return mod ? mod.title : 'СтройCRM';
 }
 
 function Shell() {
-  const { user, logout } = useAuth();
+  const { user, company, companies, logout } = useAuth();
   const location = useLocation();
-  if (!user) return <Login />;
+  const [showRegister, setShowRegister] = useState(false);
+
+  // нет ни одной компании — только регистрация;
+  // есть компании, но пользователь не вошёл — вход с выбором компании
+  if (!user || !company) {
+    if (companies.length === 0 || showRegister)
+      return (
+        <Register
+          onBack={
+            companies.length > 0 ? () => setShowRegister(false) : undefined
+          }
+        />
+      );
+    return <Login onRegister={() => setShowRegister(true)} />;
+  }
+
+  const isDirector = user.role === 'director';
+  const navModules = modules.filter(
+    (m) => m.id !== 'dashboard' && canAccess(user, company, m.id)
+  );
 
   return (
     <div className="app">
@@ -57,14 +106,27 @@ function Shell() {
             </svg>
             <span className="brand-name">СтройCRM</span>
           </div>
+          <div className="brand-company">{company.name}</div>
 
           <div className="nav-group">
             <div className="nav-label">Отделы</div>
             <ul className="nav-list">
-              {modules.map((m) => (
+              <li>
+                <NavLink
+                  to="/"
+                  end
+                  className={({ isActive }) =>
+                    'nav-item' + (isActive ? ' active' : '')
+                  }
+                >
+                  <Icon name="dashboard" />
+                  Главная
+                </NavLink>
+              </li>
+              {navModules.map((m) => (
                 <li key={m.id}>
                   <NavLink
-                    to={m.id === 'dashboard' ? '/' : `/module/${m.id}`}
+                    to={`/module/${m.id}`}
                     className={({ isActive }) =>
                       'nav-item' + (isActive ? ' active' : '')
                     }
@@ -74,6 +136,19 @@ function Shell() {
                   </NavLink>
                 </li>
               ))}
+              {isDirector && (
+                <li>
+                  <NavLink
+                    to="/module/employees"
+                    className={({ isActive }) =>
+                      'nav-item' + (isActive ? ' active' : '')
+                    }
+                  >
+                    <Icon name="users" />
+                    Сотрудники
+                  </NavLink>
+                </li>
+              )}
             </ul>
           </div>
         </div>
@@ -82,9 +157,17 @@ function Shell() {
           <div className="avatar">{initials(user.name)}</div>
           <div className="sidebar-user-info">
             <div className="sidebar-user-name">{user.name}</div>
-            <div className="sidebar-user-role">{user.role}</div>
+            <div className="sidebar-user-role">{roleTitle(user.role)}</div>
           </div>
-          <button className="icon-btn" onClick={logout} title="Выйти" aria-label="Выйти">
+          <button
+            className="icon-btn"
+            onClick={() => {
+              setShowRegister(false);
+              logout();
+            }}
+            title="Выйти"
+            aria-label="Выйти"
+          >
             <Icon name="logout" />
           </button>
         </div>
@@ -101,7 +184,16 @@ function Shell() {
         <main className="content">
           <Routes>
             <Route path="/" element={<Dashboard />} />
-            <Route path="/module/sales" element={<SalesModule />} />
+            <Route
+              path="/module/sales"
+              element={
+                canAccess(user, company, 'sales') ? (
+                  <SalesModule />
+                ) : (
+                  <NoAccess />
+                )
+              }
+            />
             <Route path="/module/:moduleId" element={<ModuleRouter />} />
             <Route path="*" element={<NotFound />} />
           </Routes>

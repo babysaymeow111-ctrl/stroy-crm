@@ -1,16 +1,25 @@
 import { useState } from 'react';
 import { useAuth } from '../auth/AuthContext.jsx';
-import { users } from '../data/users.js';
+import { loadUsers } from '../data/store.js';
 
-export default function Login() {
-  const { login } = useAuth();
+export default function Login({ onRegister }) {
+  const { companies, login } = useAuth();
+  const [companyId, setCompanyId] = useState(() => companies[0]?.id || '');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
+  const company = companies.find((c) => c.id === companyId);
+
+  // подсказка только пока в компании остались демо-аккаунты с demo123
+  const demoAccounts = company
+    ? loadUsers(company.id).filter((u) => u.password === 'demo123')
+    : [];
+
   const submit = (e) => {
     e.preventDefault();
-    if (!login(username, password)) {
+    if (!companyId) return setError('Сначала выберите компанию');
+    if (!login(companyId, username, password)) {
       setError('Неверный логин или пароль');
     }
   };
@@ -28,12 +37,30 @@ export default function Login() {
         <h1>Вход в систему</h1>
 
         <div className="field">
+          <label htmlFor="login-company">Компания</label>
+          <select
+            id="login-company"
+            value={companyId}
+            onChange={(e) => {
+              setCompanyId(e.target.value);
+              setError('');
+            }}
+          >
+            {companies.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="field">
           <label htmlFor="login-username">Логин</label>
           <input
             id="login-username"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            placeholder="например, ivanov"
+            placeholder="ваш логин"
             autoFocus
           />
         </div>
@@ -54,14 +81,24 @@ export default function Login() {
           Войти
         </button>
 
-        <div className="login-hint">
-          <div>Демо-аккаунты (пароль у всех <b>demo123</b>):</div>
-          {users.map((u) => (
-            <code key={u.username}>
-              {u.username} — {u.name}
-            </code>
-          ))}
-        </div>
+        {demoAccounts.length > 0 && (
+          <div className="login-hint">
+            <div>
+              Демо-аккаунты (пароль у всех <b>demo123</b>):
+            </div>
+            {demoAccounts.map((u) => (
+              <code key={u.username}>
+                {u.username} — {u.name}
+              </code>
+            ))}
+          </div>
+        )}
+
+        {onRegister && (
+          <button type="button" className="link-btn" onClick={onRegister}>
+            Зарегистрировать новую компанию
+          </button>
+        )}
       </form>
     </div>
   );

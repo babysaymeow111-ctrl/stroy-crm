@@ -1,15 +1,20 @@
-// Демо-аккаунты сотрудников. Пока нет сервера — здесь.
-// Пароли в открытом виде: это каркас, позже уйдём на бэкенд.
-export const users = [
-  { username: 'ivanov', password: 'demo123', name: 'Иванов Игорь', role: 'Менеджер продаж' },
-  { username: 'petrova', password: 'demo123', name: 'Петрова Ольга', role: 'Менеджер продаж' },
-  { username: 'sidorov', password: 'demo123', name: 'Сидоров Виктор', role: 'Менеджер продаж' },
-];
+// Названия ролей. Роль сотрудника = id модуля, к которому он привязан,
+// либо 'director' — директор компании (видит все подключённые модули).
+export const ROLE_TITLES = {
+  director: 'Директор',
+  sales: 'Менеджер продаж',
+  accounting: 'Бухгалтер',
+  legal: 'Юрист',
+  construction: 'Строитель',
+  quality: 'Специалист по качеству',
+};
 
-export function findUser(username, password) {
-  return (
-    users.find(
-      (u) => u.username === username && u.password === password
-    ) || null
-  );
-}
+export const roleTitle = (role) => ROLE_TITLES[role] || role;
+
+// Демо-сотрудники: создаются при регистрации компании, если выбран
+// соответствующий модуль. Пароль у всех demo123 — позже сменим на бэкенде.
+export const demoEmployees = [
+  { username: 'ivanov', password: 'demo123', name: 'Иванов Игорь', role: 'sales' },
+  { username: 'petrova', password: 'demo123', name: 'Петрова Ольга', role: 'sales' },
+  { username: 'sidorov', password: 'demo123', name: 'Сидоров Виктор', role: 'sales' },
+];

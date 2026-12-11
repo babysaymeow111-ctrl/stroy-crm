@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { DEPARTMENTS } from '../../data/handoff.js';
 import {
   leadsForDept,
   canUploadDocs,
   formatSize,
+  DOC_ACCEPT,
   DOC_MAX_SIZE,
 } from '../../data/leads.js';
 import {
@@ -13,7 +14,6 @@ import {
   fetchDocs,
   uploadDoc,
   deleteDoc,
-  pickFile,
   readFileAsDataUrl,
 } from '../../api/leadsApi.js';
 import { docFileUrl } from '../../api/client.js';
@@ -43,7 +43,7 @@ export default function DeptModule({ deptId }) {
   const [docsLeadId, setDocsLeadId] = useState(null);
   const [docError, setDocError] = useState('');
   const [dragOver, setDragOver] = useState(false);
-  const [picking, setPicking] = useState(false);
+  const fileRef = useRef(null);
 
   const reload = useCallback(() => {
     fetchLeads()
@@ -93,7 +93,6 @@ export default function DeptModule({ deptId }) {
   const openDocs = (lead) => {
     setDocError('');
     setDocs([]);
-    setPicking(false);
     setDocsLeadId(lead.id);
     reloadDocs(lead.id);
   };
@@ -142,20 +141,15 @@ export default function DeptModule({ deptId }) {
     }
   };
 
-  // кнопка «Прикрепить файл»: сервер открывает окно выбора файла Windows
-  const pickViaServer = async () => {
-    if (!docsLead || picking) return;
-    setDocError('');
-    setPicking(true);
-    try {
-      await pickFile(docsLead.id);
-      reloadDocs(docsLead.id);
-      await reload();
-    } catch (err) {
-      setDocError(err.message);
-    } finally {
-      setPicking(false);
-    }
+  // стандартный выбор файла: браузер открывает своё окно
+  const onPickClick = () => {
+    if (fileRef.current) fileRef.current.click();
+  };
+
+  const onFileChange = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    await handleFile(file);
   };
 
   const removeDoc = async (docId) => {
@@ -290,18 +284,19 @@ export default function DeptModule({ deptId }) {
                 onDragLeave={() => setDragOver(false)}
                 onDrop={onDrop}
               >
-                <button
-                  className="btn-primary"
-                  onClick={pickViaServer}
-                  disabled={picking}
-                >
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept={DOC_ACCEPT}
+                  onChange={onFileChange}
+                  style={{ display: 'none' }}
+                />
+                <button className="btn-primary" onClick={onPickClick}>
                   <Icon name="upload" />
-                  {picking ? 'Ожидание выбора файла…' : 'Прикрепить файл'}
+                  Прикрепить файл
                 </button>
                 <span className="doc-hint">
-                  {picking
-                    ? 'Окно выбора файла откроется поверх всех окон — выберите файл в нём.'
-                    : `PDF, Excel, Word — до ${formatSize(DOC_MAX_SIZE)}.`}
+                  {`PDF, Excel, Word — до ${formatSize(DOC_MAX_SIZE)}.`}
                 </span>
               </div>
             ) : (

@@ -1,9 +1,23 @@
 import { NavLink, Route, Routes } from 'react-router-dom';
 import { modules } from './modules.js';
+import { AuthProvider, useAuth } from './auth/AuthContext.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import ModulePage from './pages/ModulePage.jsx';
+import Login from './pages/Login.jsx';
+import SalesModule from './pages/sales/SalesModule.jsx';
 
 export default function App() {
+  return (
+    <AuthProvider>
+      <Shell />
+    </AuthProvider>
+  );
+}
+
+function Shell() {
+  const { user, logout } = useAuth();
+  if (!user) return <Login />;
+
   return (
     <div className="layout">
       <aside className="sidebar">
@@ -22,10 +36,18 @@ export default function App() {
             </NavLink>
           ))}
         </nav>
+        <div className="sidebar-user">
+          <div className="sidebar-user-name">👤 {user.name}</div>
+          <div className="sidebar-user-role">{user.role}</div>
+          <button className="btn btn-block" onClick={logout}>
+            Выйти
+          </button>
+        </div>
       </aside>
       <main className="content">
         <Routes>
           <Route path="/" element={<Dashboard />} />
+          <Route path="/module/sales" element={<SalesModule />} />
           <Route path="/module/:moduleId" element={<ModulePage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>

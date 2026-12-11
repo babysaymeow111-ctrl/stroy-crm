@@ -170,6 +170,17 @@ db.exec(`
   }
 }
 
+// миграция: срок заявки для SLA (этап 2 роадмапа)
+{
+  const cols = db.prepare(`PRAGMA table_info(leads)`).all();
+  if (!cols.some((c) => c.name === 'deadline')) {
+    db.exec(
+      `ALTER TABLE leads ADD COLUMN deadline TEXT NOT NULL DEFAULT ''`
+    );
+    console.log('[db] migration: leads.deadline');
+  }
+}
+
 export { UPLOADS_DIR };
 
 // ---------- сид демо-данных (первый запуск) ----------

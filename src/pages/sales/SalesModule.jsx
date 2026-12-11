@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext.jsx';
-import { LEAD_STATUS } from './leadStatus.jsx';
+import { LEAD_STATUS, statusInfo } from './leadStatus.jsx';
 import { leadsForSales, canUploadDocs } from '../../data/leads.js';
 import {
   fetchLeads,
@@ -11,12 +11,14 @@ import {
 import Icon from '../../components/Icon.jsx';
 import LeadForm from './LeadForm.jsx';
 import LeadList from './LeadList.jsx';
+import KanbanBoard from './KanbanBoard.jsx';
 import LeadPanel from '../../components/LeadPanel.jsx';
 
 export default function SalesModule() {
   const { user, company, employees } = useAuth();
   const [allLeads, setAllLeads] = useState([]);
   const [filter, setFilter] = useState('all');
+  const [view, setView] = useState('table');
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
@@ -53,6 +55,7 @@ export default function SalesModule() {
         phone: data.phone,
         object: data.object,
         comment: data.comment,
+        deadline: data.deadline || '',
       });
       setEditing(null);
       await reload();
@@ -112,6 +115,24 @@ export default function SalesModule() {
 
   const isDirector = user.role === 'director';
 
+  // выгрузка заявок в CSV (открывается в Excel)
+  const exportCsv = () => {
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const head = ['Тема', 'Клиент', 'Телефон', 'Объект', 'Статус', 'Ответственный', 'Срок', 'Создана'];
+    const rows = visible.map((l) => [
+      l.title, l.client, l.phone, l.object,
+      statusInfo(l.status).label, l.ownerName, l.deadline || '',
+      new Date(l.createdAt).toLocaleDateString('ru-RU'),
+    ]);
+    const csv = '\uFEFF' + [head, ...rows].map((r) => r.map(esc).join(';')).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `заявки-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  };
+
   return (
     <>
       <div className="page-header">
@@ -123,52 +144,84 @@ export default function SalesModule() {
               : `${user.name} · видны только ваши заявки и их статусы`}
           </p>
         </div>
-        <button className="btn-primary" onClick={() => setShowForm(true)}>
-          <Icon name="plus" />
-          Новая заявка
-        </button>
+        <div className="page-header-actions">
+          <button className="btn-secondary" onClick={exportCsv} title="Выгрузить в Excel (CSV)">
+            <Icon name="file" />
+            Экспорт
+          </button>
+          <button className="btn-primary" onClick={() => setShowForm(true)}>
+            <Icon name="plus" />
+            Новая заявка
+          </button>
+        </div>
       </div>
 
-      <div className="split-layout">
+      <div className={'split-layout' + (view === 'kanban' ? ' kanban-mode' : '')}>
         <div className="table-card">
           <div className="table-head-bar">
-            <div className="filter-pills" role="group" aria-label="Фильтр по статусу">
+            <div className="view-toggle" role="group" aria-label="Вид заявок">
               <button
-                className={'filter-pill' + (filter === 'all' ? ' active' : '')}
-                onClick={() => setFilter('all')}
+                className={'view-btn' + (view === 'table' ? ' active' : '')}
+                onClick={() => setView('table')}
               >
-                Все ({counts.all})
+                Таблица
               </button>
-              {LEAD_STATUS.map((s) => (
-                <button
-                  key={s.id}
-                  className={'filter-pill' + (filter === s.id ? ' active' : '')}
-                  onClick={() => setFilter(s.id)}
-                >
-                  {s.label} ({counts[s.id] || 0})
-                </button>
-              ))}
+              <button
+                className={'view-btn' + (view === 'kanban' ? ' active' : '')}
+                onClick={() => setView('kanban')}
+              >
+                Канбан
+              </button>
             </div>
-            <span className="card-title">
-              {isDirector ? 'Все заявки' : 'Мои заявки'}
-            </span>
+            {view === 'table' ? (
+              <div className="filter-pills" role="group" aria-label="Фильтр по статусу">
+                <button
+                  className={'filter-pill' + (filter === 'all' ? ' active' : '')}
+                  onClick={() => setFilter('all')}
+                >
+                  Все ({counts.all})
+                </button>
+                {LEAD_STATUS.map((s) => (
+                  <button
+                    key={s.id}
+                    className={'filter-pill' + (filter === s.id ? ' active' : '')}
+                    onClick={() => setFilter(s.id)}
+                  >
+                    {s.label} ({counts[s.id] || 0})
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span className="card-title">
+                Перетащите заявку между этапами
+              </span>
+            )}
           </div>
 
-          <div className="table-scroll">
-            <LeadList
-              leads={visible}
-              statuses={LEAD_STATUS}
-              isDirector={isDirector}
-              currentUser={user}
-              salesUsers={salesUsers}
-              onStatusChange={changeStatus}
-              onReassign={isDirector ? reassign : null}
-              onEdit={setEditing}
-              onDelete={removeLead}
-              onOpenDocs={selectLead}
-              onSelect={selectLead}
-              selectedId={selectedId}
-            />
+          <div className={view === 'table' ? 'table-scroll' : 'kanban-scroll'}>
+            {view === 'table' ? (
+              <LeadList
+                leads={visible}
+                statuses={LEAD_STATUS}
+                isDirector={isDirector}
+                currentUser={user}
+                salesUsers={salesUsers}
+                onStatusChange={changeStatus}
+                onReassign={isDirector ? reassign : null}
+                onEdit={setEditing}
+                onDelete={removeLead}
+                onOpenDocs={selectLead}
+                onSelect={selectLead}
+                selectedId={selectedId}
+              />
+            ) : (
+              <KanbanBoard
+                leads={visible}
+                onStatusChange={changeStatus}
+                onSelect={selectLead}
+                selectedId={selectedId}
+              />
+            )}
           </div>
         </div>
 

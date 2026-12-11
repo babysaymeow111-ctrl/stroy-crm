@@ -1631,3 +1631,172 @@ tbody tr:hover {
     width: min(320px, calc(100vw - 24px));
   }
 }
+
+/* ============================================================
+   Канбан-доска заявок
+   ============================================================ */
+
+.view-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.view-btn {
+  border: none;
+  background: transparent;
+  padding: 6px 14px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--ink-muted);
+}
+
+.view-btn.active {
+  background: var(--olive);
+  color: #fff;
+}
+
+.kanban-scroll {
+  overflow-x: auto;
+  padding: 12px;
+}
+
+.kanban {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  min-height: 400px;
+}
+
+.kanban-col {
+  flex: 0 0 230px;
+  background: #f6f6f4;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-direction: column;
+  max-height: 65vh;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.kanban-col.drag-target {
+  border-style: dashed;
+}
+
+.kanban-col.drag-over {
+  background: #eef2e6;
+  border-color: var(--olive);
+}
+
+.kanban-col-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-hairline);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.kanban-col-count {
+  margin-left: auto;
+  background: #fff;
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.kanban-col-body {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+}
+
+.kanban-empty {
+  font-size: 12px;
+  color: var(--ink-muted);
+  text-align: center;
+  padding: 12px 0;
+}
+
+.kanban-card {
+  background: var(--bg-page);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  padding: 10px;
+  cursor: grab;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+.kanban-card:active {
+  cursor: grabbing;
+}
+
+.kanban-card.selected {
+  border-color: var(--olive);
+  box-shadow: 0 0 0 2px rgba(88, 121, 80, 0.25);
+}
+
+.kanban-card-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.kanban-card-meta {
+  font-size: 12px;
+  color: var(--ink-muted);
+  margin-top: 3px;
+}
+
+.kanban-card-owner {
+  font-size: 11px;
+  color: var(--ink-muted);
+  margin-top: 3px;
+}
+
+.kanban-card-deadline {
+  font-size: 11px;
+  color: var(--ink-muted);
+  margin-top: 3px;
+}
+
+/* ============================================================
+   SLA: подсветка просроченных заявок
+   ============================================================ */
+
+.td-overdue {
+  color: #c45545;
+  font-weight: 600;
+}
+
+.row-overdue > td:first-child {
+  box-shadow: inset 3px 0 0 #c45545;
+}
+
+.row-overdue {
+  background: #fdf5f3;
+}
+
+.page-header-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.tpl-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.tpl-row .btn-secondary {
+  font-size: 12px;
+  padding: 5px 10px;
+}

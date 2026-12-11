@@ -19,6 +19,16 @@ const badgeClass = (status) =>
       ? 'stage-lost'
       : 'stage-open';
 
+// срок (SLA): просрочка подсвечивается красным, пока заявка не закрыта
+export function deadlineInfo(lead) {
+  if (!lead.deadline) return null;
+  const today = new Date().toISOString().slice(0, 10);
+  const overdue = lead.deadline < today && !['done', 'lost'].includes(lead.status);
+  const [, m, d] = lead.deadline.split('-');
+  const label = `${d}.${m}.${lead.deadline.slice(0, 4)}`;
+  return { label, overdue };
+}
+
 export default function LeadList({
   leads,
   statuses,
@@ -60,6 +70,7 @@ export default function LeadList({
         {leads.map((lead) => {
           const dept = currentDept(lead);
           const editable = canEditLead(lead, currentUser);
+          const dl = deadlineInfo(lead);
           const showOwner =
             isDirector && currentUser && lead.ownerUsername !== currentUser.username;
           return (
@@ -67,12 +78,19 @@ export default function LeadList({
               key={lead.id}
               className={
                 (onSelect ? 'row-clickable' : '') +
-                (selectedId === lead.id ? ' row-selected' : '')
+                (selectedId === lead.id ? ' row-selected' : '') +
+                (dl && dl.overdue ? ' row-overdue' : '')
               }
               onClick={(e) => rowClick(e, lead)}
             >
               <td>
                 <div className="td-strong">{lead.title}</div>
+                {dl && (
+                  <div className={'td-small' + (dl.overdue ? ' td-overdue' : '')}>
+                    {dl.overdue ? '⚠ Просрочен срок: ' : '⏰ Срок: '}
+                    {dl.label}
+                  </div>
+                )}
                 {lead.object && <div className="td-small">{lead.object}</div>}
                 {lead.comment && <div className="td-small">{lead.comment}</div>}
                 {showOwner && (

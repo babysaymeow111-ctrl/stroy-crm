@@ -56,6 +56,7 @@ const publicLead = (l) => ({
   ownerName: l.owner_name || l.owner,
   title: l.title, client: l.client, phone: l.phone, object: l.object,
   comment: l.comment, status: l.status,
+  deadline: l.deadline || '',
   docCount: l.doc_count || 0,
   createdAt: l.created_at, updatedAt: l.updated_at,
 });
@@ -334,9 +335,9 @@ app.post('/api/leads', auth, (req, res) => {
   const id = crypto.randomUUID();
   const owner = req.user.role === 'director' && b.owner ? b.owner : req.user.username;
   db.prepare(
-    `INSERT INTO leads (id, company_id, owner, title, client, phone, object, comment, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)`
-  ).run(id, req.user.company_id, owner, b.title.trim(), b.client || '', b.phone || '', b.object || '', b.comment || '', now, now);
+    `INSERT INTO leads (id, company_id, owner, title, client, phone, object, comment, status, deadline, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`
+  ).run(id, req.user.company_id, owner, b.title.trim(), b.client || '', b.phone || '', b.object || '', b.comment || '', b.deadline || '', now, now);
   audit(req.user.company_id, req.user.name, id, 'lead.created', b.title.trim());
   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(id);
   res.json(publicLead(lead));
@@ -352,7 +353,7 @@ app.patch('/api/leads/:id', auth, (req, res) => {
   }
   const b = req.body || {};
   const details = [];
-  const fields = ['title', 'client', 'phone', 'object', 'comment', 'status'];
+  const fields = ['title', 'client', 'phone', 'object', 'comment', 'status', 'deadline'];
   const sets = [];
   const vals = [];
   for (const f of fields) {
@@ -993,6 +994,41 @@ if (existsSync(DIST_DIR)) {
     res.sendFile(join(DIST_DIR, 'index.html'));
   });
 }
+
+// ---------- SLA: подсветка и эскалация просроченных заявок (этап 2) ----------
+// раз в 15 минут ищем заявки с прошедшим сроком, не доведённые до конца,
+// уведомляем владельца и директоров; повторно — не чаще раза в сутки.
+function scanOverdue() {
+  const today = new Date().toISOString().slice(0, 10);
+  let leads;
+  try {
+    leads = db.prepare(
+      `SELECT * FROM leads
+        WHERE deadline != '' AND deadline < ? AND status NOT IN ('done', 'lost')`
+    ).all(today);
+  } catch {
+    return; // колонка ещё не добавлена (старая БД без миграции)
+  }
+  for (const lead of leads) {
+    const last = db.prepare(
+      `SELECT created_at FROM audit_log
+        WHERE lead_id = ? AND action = 'sla.overdue'
+        ORDER BY id DESC LIMIT 1`
+    ).get(lead.id);
+    if (last && Date.now() - new Date(last.created_at).getTime() < 24 * 3600 * 1000) continue;
+    audit(lead.company_id, 'system', lead.id, 'sla.overdue', `срок: ${lead.deadline}`);
+    const targets = new Set([lead.owner]);
+    for (const u of db.prepare(
+      `SELECT username FROM users WHERE company_id = ? AND role = 'director'`
+    ).all(lead.company_id)) targets.add(u.username);
+    for (const t of targets) {
+      notify(lead.company_id, t, lead.id,
+        `Просрочен срок по заявке «${lead.title}» (до ${lead.deadline})`);
+    }
+  }
+}
+setInterval(scanOverdue, 15 * 60 * 1000);
+scanOverdue();
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`[stroycrm] API на http://localhost:${PORT}`);

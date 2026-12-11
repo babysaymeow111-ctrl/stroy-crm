@@ -9,6 +9,7 @@ import {
   readFileAsDataUrl,
 } from '../api/leadsApi.js';
 import { docFileUrl } from '../api/client.js';
+import { TEMPLATES, downloadTemplate } from './docTemplates.js';
 import { formatSize, DOC_ACCEPT, DOC_MAX_SIZE } from '../data/leads.js';
 import { statusInfo } from '../pages/sales/leadStatus.jsx';
 import Icon from './Icon.jsx';
@@ -200,6 +201,25 @@ export default function LeadPanel({
               <dt>Комментарий</dt>
               <dd>{lead.comment || '—'}</dd>
             </div>
+            {lead.deadline && (
+              <div>
+                <dt>Срок (SLA)</dt>
+                <dd
+                  className={
+                    lead.deadline < new Date().toISOString().slice(0, 10) &&
+                    !['done', 'lost'].includes(lead.status)
+                      ? 'td-overdue'
+                      : undefined
+                  }
+                >
+                  {lead.deadline.split('-').reverse().join('.')}
+                  {lead.deadline < new Date().toISOString().slice(0, 10) &&
+                  !['done', 'lost'].includes(lead.status)
+                    ? ' (просрочен)'
+                    : ''}
+                </dd>
+              </div>
+            )}
             <div>
               <dt>Создана</dt>
               <dd>{fmtDate(lead.createdAt)}</dd>
@@ -213,6 +233,18 @@ export default function LeadPanel({
 
         <section className="panel-section">
           <h3>Документы</h3>
+          <div className="tpl-row">
+            {TEMPLATES.map((t) => (
+              <button
+                key={t.id}
+                className="btn-secondary"
+                title={`Создать «${t.label}» с данными заявки`}
+                onClick={() => downloadTemplate(t, lead)}
+              >
+                📄 {t.label}
+              </button>
+            ))}
+          </div>
           {error && <div className="login-error">{error}</div>}
           {canUpload && (
             <div

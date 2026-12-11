@@ -7,6 +7,7 @@ export const mapLead = (l) => ({
   id: l.id,
   ownerUsername: l.owner,
   ownerName: l.ownerName || l.owner,
+  deadline: l.deadline || '',
   title: l.title,
   client: l.client,
   phone: l.phone,

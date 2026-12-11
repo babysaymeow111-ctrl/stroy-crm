@@ -69,6 +69,15 @@ export default function LeadForm({ onSubmit, onCancel, initial }) {
           />
         </div>
         <div className="field">
+          <label htmlFor="lead-deadline">Срок (SLA)</label>
+          <input
+            id="lead-deadline"
+            type="date"
+            value={form.deadline || ''}
+            onChange={set('deadline')}
+          />
+        </div>
+        <div className="field">
           <label htmlFor="lead-comment">Комментарий</label>
           <textarea
             id="lead-comment"

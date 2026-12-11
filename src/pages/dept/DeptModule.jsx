@@ -5,6 +5,7 @@ import { leadsForDept, canUploadDocs } from '../../data/leads.js';
 import { fetchLeads, patchLead } from '../../api/leadsApi.js';
 import Icon from '../../components/Icon.jsx';
 import LeadPanel from '../../components/LeadPanel.jsx';
+import { deadlineInfo } from '../sales/LeadList.jsx';
 
 function fmtDate(iso) {
   return new Date(iso).toLocaleString('ru-RU', {
@@ -118,12 +119,26 @@ export default function DeptModule({ deptId }) {
                     key={lead.id}
                     className={
                       'row-clickable' +
-                      (selectedId === lead.id ? ' row-selected' : '')
+                      (selectedId === lead.id ? ' row-selected' : '') +
+                      (deadlineInfo(lead)?.overdue ? ' row-overdue' : '')
                     }
                     onClick={(e) => rowClick(e, lead)}
                   >
                     <td>
                       <div className="td-strong">{lead.title}</div>
+                      {deadlineInfo(lead) && (
+                        <div
+                          className={
+                            'td-small' +
+                            (deadlineInfo(lead).overdue ? ' td-overdue' : '')
+                          }
+                        >
+                          {deadlineInfo(lead).overdue
+                            ? '⚠ Просрочен срок: '
+                            : '⏰ Срок: '}
+                          {deadlineInfo(lead).label}
+                        </div>
+                      )}
                       {lead.object && <div className="td-small">{lead.object}</div>}
                       {lead.comment && <div className="td-small">{lead.comment}</div>}
                     </td>

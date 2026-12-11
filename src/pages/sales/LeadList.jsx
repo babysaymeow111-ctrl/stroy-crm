@@ -42,6 +42,7 @@ export default function LeadList({
   onOpenDocs,
   onSelect,
   selectedId,
+  search,
 }) {
   const rowClick = (e, lead) => {
     // клик по кнопкам/селектам внутри строки не выбирает заявку
@@ -63,7 +64,9 @@ export default function LeadList({
         {leads.length === 0 && (
           <tr>
             <td className="empty-cell" colSpan={5}>
-              Заявок пока нет. Нажмите «Новая заявка», чтобы добавить первую.
+              {search && search.trim()
+                ? `По запросу «${search.trim()}» ничего не найдено.`
+                : 'Заявок пока нет. Нажмите «Новая заявка», чтобы добавить первую.'}
             </td>
           </tr>
         )}

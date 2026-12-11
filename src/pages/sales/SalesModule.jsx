@@ -19,6 +19,7 @@ export default function SalesModule() {
   const { user, company, employees } = useAuth();
   const [allLeads, setAllLeads] = useState([]);
   const [filter, setFilter] = useState('all');
+  const [search, setSearch] = useState('');
   const [view, setView] = useState('table');
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -102,9 +103,22 @@ export default function SalesModule() {
 
   const selectLead = (lead) => setSelectedId(lead.id);
 
+  // поиск: тема, клиент, телефон, объект, ответственный, комментарий
+  const searched = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return leads;
+    return leads.filter((l) =>
+      [l.title, l.client, l.phone, l.object, l.ownerName, l.comment]
+        .some((v) => (v || '').toLowerCase().includes(q))
+    );
+  }, [leads, search]);
+
   const visible = useMemo(
-    () => (filter === 'all' ? leads : leads.filter((l) => l.status === filter)),
-    [leads, filter]
+    () =>
+      filter === 'all'
+        ? searched
+        : searched.filter((l) => l.status === filter),
+    [searched, filter]
   );
 
   const counts = useMemo(() => {
@@ -173,6 +187,14 @@ export default function SalesModule() {
                 Канбан
               </button>
             </div>
+            <input
+              className="search-input"
+              type="search"
+              placeholder="Поиск: тема, клиент, телефон, объект…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="Поиск по заявкам"
+            />
             {view === 'table' ? (
               <div className="filter-pills" role="group" aria-label="Фильтр по статусу">
                 <button
@@ -203,6 +225,7 @@ export default function SalesModule() {
               <LeadList
                 leads={visible}
                 statuses={LEAD_STATUS}
+                search={search}
                 isDirector={isDirector}
                 currentUser={user}
                 salesUsers={salesUsers}

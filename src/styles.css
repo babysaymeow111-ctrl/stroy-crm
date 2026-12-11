@@ -412,6 +412,25 @@ a {
   flex-wrap: wrap;
 }
 
+/* поиск по заявкам */
+.search-input {
+  flex: 1;
+  min-width: 220px;
+  max-width: 380px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 13px;
+  background: #fff;
+}
+
+.search-input:focus {
+  outline: none;
+  border-color: #587950;
+  box-shadow: 0 0 0 2px rgba(88, 121, 80, 0.15);
+}
+
 .card-title {
   font-size: 14px;
   font-weight: 500;

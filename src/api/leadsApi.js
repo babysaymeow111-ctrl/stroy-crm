@@ -38,6 +38,10 @@ export const uploadDoc = (leadId, doc) =>
 export const attachDocByPath = (leadId, path) =>
   api(`/leads/${encodeURIComponent(leadId)}/documents/by-path`, { method: 'POST', body: { path } });
 
+// Кнопка «Прикрепить файл»: сервер открывает окно выбора файла Windows
+export const pickFile = (leadId) =>
+  api('/pick-file', { method: 'POST', body: { leadId } });
+
 export const deleteDoc = (leadId, docId) =>
   api(`/leads/${encodeURIComponent(leadId)}/documents/${encodeURIComponent(docId)}`, {
     method: 'DELETE',

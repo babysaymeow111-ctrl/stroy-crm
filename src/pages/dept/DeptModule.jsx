@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { DEPARTMENTS } from '../../data/handoff.js';
 import {
   leadsForDept,
   canUploadDocs,
   formatSize,
-  DOC_ACCEPT,
   DOC_MAX_SIZE,
 } from '../../data/leads.js';
 import {
@@ -14,7 +13,7 @@ import {
   fetchDocs,
   uploadDoc,
   deleteDoc,
-  attachDocByPath,
+  pickFile,
   readFileAsDataUrl,
 } from '../../api/leadsApi.js';
 import { docFileUrl } from '../../api/client.js';
@@ -44,9 +43,7 @@ export default function DeptModule({ deptId }) {
   const [docsLeadId, setDocsLeadId] = useState(null);
   const [docError, setDocError] = useState('');
   const [dragOver, setDragOver] = useState(false);
-  const [clickSeen, setClickSeen] = useState(false);
-  const [filePath, setFilePath] = useState('');
-  const fileRef = useRef(null);
+  const [picking, setPicking] = useState(false);
 
   const reload = useCallback(() => {
     fetchLeads()
@@ -96,8 +93,7 @@ export default function DeptModule({ deptId }) {
   const openDocs = (lead) => {
     setDocError('');
     setDocs([]);
-    setClickSeen(false);
-    setFilePath('');
+    setPicking(false);
     setDocsLeadId(lead.id);
     reloadDocs(lead.id);
   };
@@ -129,12 +125,6 @@ export default function DeptModule({ deptId }) {
     }
   };
 
-  const upload = async (e) => {
-    const file = e.target.files && e.target.files[0];
-    e.target.value = '';
-    await handleFile(file);
-  };
-
   const onDrop = async (e) => {
     e.preventDefault();
     setDragOver(false);
@@ -152,17 +142,19 @@ export default function DeptModule({ deptId }) {
     }
   };
 
-  // прикрепление по пути на диске — запасной способ без окна выбора файла
-  const attachByPath = async () => {
-    if (!docsLead || !filePath.trim()) return;
+  // кнопка «Прикрепить файл»: сервер открывает окно выбора файла Windows
+  const pickViaServer = async () => {
+    if (!docsLead || picking) return;
     setDocError('');
+    setPicking(true);
     try {
-      await attachDocByPath(docsLead.id, filePath.trim());
-      setFilePath('');
+      await pickFile(docsLead.id);
       reloadDocs(docsLead.id);
       await reload();
     } catch (err) {
       setDocError(err.message);
+    } finally {
+      setPicking(false);
     }
   };
 
@@ -298,60 +290,24 @@ export default function DeptModule({ deptId }) {
                 onDragLeave={() => setDragOver(false)}
                 onDrop={onDrop}
               >
-                <label className="btn-primary upload-btn">
+                <button
+                  className="btn-primary"
+                  onClick={pickViaServer}
+                  disabled={picking}
+                >
                   <Icon name="upload" />
-                  Прикрепить файл
-                  <input
-                    ref={fileRef}
-                    type="file"
-                    accept={DOC_ACCEPT}
-                    onClick={() => setClickSeen(true)}
-                    onChange={upload}
-                    className="file-input-overlay"
-                  />
-                </label>
+                  {picking ? 'Ожидание выбора файла…' : 'Прикрепить файл'}
+                </button>
                 <span className="doc-hint">
-                  {clickSeen
-                    ? 'Клик получен ✓. Если окно выбора не открылось — перетащите файл в рамку или нажмите Ctrl+V.'
-                    : `PDF, Excel, Word — до ${formatSize(DOC_MAX_SIZE)}. Или перетащите файл в это поле.`}
+                  {picking
+                    ? 'Окно выбора файла откроется поверх всех окон — выберите файл в нём.'
+                    : `PDF, Excel, Word — до ${formatSize(DOC_MAX_SIZE)}.`}
                 </span>
               </div>
             ) : (
               <p className="doc-hint">
                 Прикреплять документы могут юристы и бухгалтеры.
               </p>
-            )}
-
-            {canDocs && (
-              <div className="upload-fallback">
-                <div className="upload-fallback-title">
-                  Прикрепить по пути к файлу (работает всегда)
-                </div>
-                <div className="upload-path-row">
-                  <input
-                    className="input upload-path-input"
-                    placeholder="C:\Users\...\документ.pdf"
-                    value={filePath}
-                    onChange={(e) => setFilePath(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') attachByPath();
-                    }}
-                  />
-                  <button
-                    className="btn-secondary"
-                    onClick={attachByPath}
-                    disabled={!filePath.trim()}
-                  >
-                    Прикрепить
-                  </button>
-                </div>
-                <div className="doc-hint">
-                  Как получить путь: в проводнике Windows удерживайте Shift и
-                  щёлкните файлом правой кнопкой → «Копировать как путь», затем
-                  вставьте сюда (Ctrl+V). Также работает перетаскивание файла в
-                  рамку выше и Ctrl+V после Ctrl+C файла.
-                </div>
-              </div>
             )}
 
             {docError && <div className="login-error">{docError}</div>}

@@ -6,6 +6,8 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { readFileSync, writeFileSync, rmSync, existsSync, statSync, copyFileSync } from 'node:fs';
 import { join, basename, extname } from 'node:path';
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { db, seedIfEmpty, UPLOADS_DIR } from './db.js';
 
 const PORT = process.env.PORT || 3001;
@@ -391,28 +393,19 @@ app.post('/api/leads/:id/documents', auth, (req, res) => {
   res.json(publicDoc(doc));
 });
 
-// Прикрепление файла по пути на диске — работает без диалога выбора файла.
-app.post('/api/leads/:id/documents/by-path', auth, (req, res) => {
-  const lead = db.prepare(
-    'SELECT * FROM leads WHERE id = ? AND company_id = ?'
-  ).get(req.params.id, req.user.company_id);
-  if (!lead) return res.status(404).json({ error: 'Заявка не найдена' });
-  if (!canUploadDocs(req.user)) {
-    return res.status(403).json({ error: 'Загружать документы могут юрист, бухгалтер и директор' });
-  }
-  let filePath = String(req.body?.path || '').trim();
-  if (!filePath) return res.status(400).json({ error: 'Укажите путь к файлу' });
-  // убираем кавычки, если путь скопирован из проводника
-  filePath = filePath.replace(/^"(.*)"$/, '$1');
+// Сохранить файл с диска как документ заявки. Бросает {status, message} при ошибках.
+function storeDocument(lead, user, filePath) {
+  filePath = String(filePath || '').trim().replace(/^"(.*)"$/, '$1');
+  if (!filePath) throw { status: 400, message: 'Укажите путь к файлу' };
   if (!existsSync(filePath) || !statSync(filePath).isFile()) {
-    return res.status(400).json({ error: 'Файл не найден по этому пути' });
+    throw { status: 400, message: 'Файл не найден по этому пути' };
   }
   const ext = extname(filePath).toLowerCase();
   if (!DOC_ACCEPT.includes(ext)) {
-    return res.status(400).json({ error: 'Допустимые форматы: PDF, Excel, Word' });
+    throw { status: 400, message: 'Допустимые форматы: PDF, Excel, Word' };
   }
   const size = statSync(filePath).size;
-  if (size > DOC_MAX_SIZE) return res.status(400).json({ error: 'Файл больше 2 МБ' });
+  if (size > DOC_MAX_SIZE) throw { status: 400, message: 'Файл больше 2 МБ' };
 
   const name = basename(filePath);
   const id = crypto.randomUUID();
@@ -427,11 +420,60 @@ app.post('/api/leads/:id/documents/by-path', auth, (req, res) => {
   db.prepare(
     `INSERT INTO documents (id, company_id, lead_id, name, mime, size, stored_path, uploaded_by, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(id, req.user.company_id, lead.id, name, mime, size, storedPath, req.user.name, new Date().toISOString());
-  audit(req.user.company_id, req.user.name, lead.id, 'document.uploaded', name);
+  ).run(id, user.company_id, lead.id, name, mime, size, storedPath, user.name, new Date().toISOString());
+  audit(user.company_id, user.name, lead.id, 'document.uploaded', name);
+  return db.prepare('SELECT * FROM documents WHERE id = ?').get(id);
+}
 
-  const doc = db.prepare('SELECT * FROM documents WHERE id = ?').get(id);
-  res.json(publicDoc(doc));
+// Прикрепление файла по пути на диске — работает без диалога выбора файла.
+app.post('/api/leads/:id/documents/by-path', auth, (req, res) => {
+  const lead = db.prepare(
+    'SELECT * FROM leads WHERE id = ? AND company_id = ?'
+  ).get(req.params.id, req.user.company_id);
+  if (!lead) return res.status(404).json({ error: 'Заявка не найдена' });
+  if (!canUploadDocs(req.user)) {
+    return res.status(403).json({ error: 'Загружать документы могут юрист, бухгалтер и директор' });
+  }
+  try {
+    res.json(publicDoc(storeDocument(lead, req.user, req.body?.path)));
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message || 'Не удалось прикрепить файл' });
+  }
+});
+
+// Кнопка «Прикрепить файл»: сервер открывает окно выбора файла Windows
+// (поверх всех окон) и прикрепляет выбранное. Работает в любой среде,
+// где браузерное <input type=file> не показывает диалог.
+const PICK_SCRIPT = join(fileURLToPath(import.meta.url).replace(/[^\\/]+$/, ''), 'pick-file.ps1');
+app.post('/api/pick-file', auth, (req, res) => {
+  if (!canUploadDocs(req.user)) {
+    return res.status(403).json({ error: 'Загружать документы могут юрист, бухгалтер и директор' });
+  }
+  const leadId = String(req.body?.leadId || '');
+  const lead = leadId
+    ? db.prepare('SELECT * FROM leads WHERE id = ? AND company_id = ?').get(leadId, req.user.company_id)
+    : null;
+  if (leadId && !lead) return res.status(404).json({ error: 'Заявка не найдена' });
+
+  execFile(
+    'powershell.exe',
+    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', PICK_SCRIPT],
+    { windowsHide: true, timeout: 10 * 60 * 1000, encoding: 'utf8' },
+    (err, stdout) => {
+      const filePath = String(stdout || '').trim().split('\n').filter(Boolean).pop() || '';
+      if (!filePath) {
+        if (err && err.killed) {
+          return res.status(504).json({ error: 'Слишком долго ждали выбор файла' });
+        }
+        return res.status(400).json({ error: 'Файл не выбран' });
+      }
+      try {
+        res.json(publicDoc(storeDocument(lead, req.user, filePath)));
+      } catch (e) {
+        res.status(e.status || 500).json({ error: e.message || 'Не удалось прикрепить файл' });
+      }
+    }
+  );
 });
 
 app.get('/api/documents/:id/file', auth, (req, res) => {

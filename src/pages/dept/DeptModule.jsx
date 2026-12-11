@@ -43,6 +43,7 @@ export default function DeptModule({ deptId }) {
   const [docsLeadId, setDocsLeadId] = useState(null);
   const [docError, setDocError] = useState('');
   const [dragOver, setDragOver] = useState(false);
+  const [clickSeen, setClickSeen] = useState(false);
   const fileRef = useRef(null);
 
   const reload = useCallback(() => {
@@ -93,6 +94,7 @@ export default function DeptModule({ deptId }) {
   const openDocs = (lead) => {
     setDocError('');
     setDocs([]);
+    setClickSeen(false);
     setDocsLeadId(lead.id);
     reloadDocs(lead.id);
   };
@@ -286,14 +288,15 @@ export default function DeptModule({ deptId }) {
                     ref={fileRef}
                     type="file"
                     accept={DOC_ACCEPT}
+                    onClick={() => setClickSeen(true)}
                     onChange={upload}
                     className="file-input-overlay"
                   />
                 </label>
                 <span className="doc-hint">
-                  PDF, Excel, Word — до {formatSize(DOC_MAX_SIZE)}. Если окно выбора
-                  файла не появилось — перетащите файл в это поле или скопируйте его
-                  и нажмите Ctrl+V в этом окне.
+                  {clickSeen
+                    ? 'Клик получен ✓. Если окно выбора не открылось — перетащите файл в рамку или нажмите Ctrl+V.'
+                    : `PDF, Excel, Word — до ${formatSize(DOC_MAX_SIZE)}. Или перетащите файл в это поле.`}
                 </span>
               </div>
             ) : (

@@ -18,28 +18,39 @@ export default function Login() {
   return (
     <div className="login-screen">
       <form className="login-card" onSubmit={submit}>
-        <div className="login-logo">🏗️ СтройCRM</div>
+        <div className="login-brand">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="2" y="2" width="20" height="20" rx="4" fill="#050505" />
+            <path d="M7 17L17 7V11.5L11.5 17H7Z" fill="#ffffff" />
+          </svg>
+          <span className="login-brand-name">СтройCRM</span>
+        </div>
         <h1>Вход в систему</h1>
-        <label className="field">
-          <span>Логин</span>
+
+        <div className="field">
+          <label htmlFor="login-username">Логин</label>
           <input
+            id="login-username"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             placeholder="например, ivanov"
             autoFocus
           />
-        </label>
-        <label className="field">
-          <span>Пароль</span>
+        </div>
+        <div className="field">
+          <label htmlFor="login-password">Пароль</label>
           <input
+            id="login-password"
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="••••••"
           />
-        </label>
+        </div>
+
         {error && <div className="login-error">{error}</div>}
-        <button type="submit" className="btn btn-primary">
+
+        <button type="submit" className="btn-primary">
           Войти
         </button>
 

@@ -7,8 +7,7 @@ export default function ModulePage() {
 
   if (!mod) {
     return (
-      <div className="page">
-        <h1>Модуль не найден</h1>
+      <div className="placeholder">
         <p>
           Модуля <code>{moduleId}</code> нет в реестре.{' '}
           <Link to="/">На главную</Link>
@@ -18,18 +17,18 @@ export default function ModulePage() {
   }
 
   return (
-    <div className="page">
-      <div className="module-header">
-        <span className="module-icon">{mod.icon}</span>
+    <>
+      <div className="page-header">
         <div>
-          <h1>{mod.title}</h1>
+          <h1 className="page-title">{mod.title}</h1>
           <p className="subtitle">{mod.description}</p>
         </div>
       </div>
+
       <div className="placeholder">
         <p>Модуль «{mod.title}» находится в разработке.</p>
         <p>Скоро здесь появятся функции отдела.</p>
       </div>
-    </div>
+    </>
   );
 }

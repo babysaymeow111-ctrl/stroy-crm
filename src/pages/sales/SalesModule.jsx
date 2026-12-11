@@ -10,6 +10,7 @@ import {
   removeFromDepts,
   syncHandoff,
 } from '../../data/handoff.js';
+import Icon from '../../components/Icon.jsx';
 import LeadForm from './LeadForm.jsx';
 import LeadList from './LeadList.jsx';
 
@@ -101,38 +102,51 @@ export default function SalesModule() {
   }, [leads]);
 
   return (
-    <div className="page">
-      <div className="module-header">
-        <span className="module-icon">🤝</span>
+    <>
+      <div className="page-header">
         <div>
-          <h1>Продажи — заявки</h1>
+          <h1 className="page-title">Продажи — заявки</h1>
           <p className="subtitle">
             {user.name} · ваши заявки видят только вы
           </p>
         </div>
+        <button className="btn-primary" onClick={() => setShowForm(true)}>
+          <Icon name="plus" />
+          Новая заявка
+        </button>
       </div>
 
-      <div className="toolbar">
-        <div className="filters">
-          <button
-            className={'filter-btn' + (filter === 'all' ? ' filter-active' : '')}
-            onClick={() => setFilter('all')}
-          >
-            Все ({counts.all})
-          </button>
-          {LEAD_STATUS.map((s) => (
+      <div className="table-card">
+        <div className="table-head-bar">
+          <div className="filter-pills" role="group" aria-label="Фильтр по статусу">
             <button
-              key={s.id}
-              className={'filter-btn' + (filter === s.id ? ' filter-active' : '')}
-              onClick={() => setFilter(s.id)}
+              className={'filter-pill' + (filter === 'all' ? ' active' : '')}
+              onClick={() => setFilter('all')}
             >
-              {s.icon} {s.label} ({counts[s.id] || 0})
+              Все ({counts.all})
             </button>
-          ))}
+            {LEAD_STATUS.map((s) => (
+              <button
+                key={s.id}
+                className={'filter-pill' + (filter === s.id ? ' active' : '')}
+                onClick={() => setFilter(s.id)}
+              >
+                {s.label} ({counts[s.id] || 0})
+              </button>
+            ))}
+          </div>
+          <span className="card-title">Мои заявки</span>
         </div>
-        <button className="btn btn-primary" onClick={() => setShowForm((v) => !v)}>
-          {showForm ? 'Скрыть форму' : '+ Новая заявка'}
-        </button>
+
+        <div className="table-scroll">
+          <LeadList
+            leads={visible}
+            statuses={LEAD_STATUS}
+            forwardedTo={forwardedTo}
+            onStatusChange={changeStatus}
+            onDelete={removeLead}
+          />
+        </div>
       </div>
 
       {showForm && (
@@ -141,14 +155,6 @@ export default function SalesModule() {
           onCancel={() => setShowForm(false)}
         />
       )}
-
-      <LeadList
-        leads={visible}
-        statuses={LEAD_STATUS}
-        forwardedTo={forwardedTo}
-        onStatusChange={changeStatus}
-        onDelete={removeLead}
-      />
-    </div>
+    </>
   );
 }

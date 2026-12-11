@@ -1,40 +1,41 @@
 // Реестр модулей CRM. Каждый отдел — отдельный модуль.
 // Новые отделы добавляются одной записью сюда.
+// icon — ключ из src/components/Icon.jsx (SVG-иконки).
 export const modules = [
   {
     id: 'dashboard',
     title: 'Главная',
-    icon: '🏠',
+    icon: 'dashboard',
     description: 'Обзор по всем отделам.',
   },
   {
     id: 'accounting',
     title: 'Бухгалтерия',
-    icon: '💰',
+    icon: 'accounting',
     description: 'Счета, платежи, бюджеты проектов, первичная документация.',
   },
   {
     id: 'sales',
     title: 'Продажи',
-    icon: '🤝',
+    icon: 'sales',
     description: 'Лиды, сделки, воронка продаж, коммерческие предложения.',
   },
   {
     id: 'legal',
     title: 'Юристы',
-    icon: '⚖️',
+    icon: 'legal',
     description: 'Договоры, претензии, разрешения на строительство, споры.',
   },
   {
     id: 'construction',
     title: 'Строители',
-    icon: '🏗️',
+    icon: 'construction',
     description: 'Объекты, графики работ, задачи и наряды-допуски.',
   },
   {
     id: 'quality',
     title: 'Отдел качества',
-    icon: '✅',
+    icon: 'quality',
     description: 'Проверки, дефектные ведомости, предписания и устранение.',
   },
 ];

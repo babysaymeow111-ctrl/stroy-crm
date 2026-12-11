@@ -19,34 +19,71 @@ export default function LeadForm({ onSubmit, onCancel }) {
   };
 
   return (
-    <form className="lead-form" onSubmit={submit}>
-      <h2>Новая заявка</h2>
-      <div className="form-grid">
-        <label className="field">
-          <span>Тема заявки *</span>
-          <input value={form.title} onChange={set('title')} placeholder="Например: забор, участок 12" />
-        </label>
-        <label className="field">
-          <span>Клиент *</span>
-          <input value={form.client} onChange={set('client')} placeholder="ФИО или компания" />
-        </label>
-        <label className="field">
-          <span>Телефон</span>
-          <input value={form.phone} onChange={set('phone')} placeholder="+7 ..." />
-        </label>
-        <label className="field">
-          <span>Объект / адрес</span>
-          <input value={form.object} onChange={set('object')} placeholder="Адрес объекта" />
-        </label>
-        <label className="field field-wide">
-          <span>Комментарий</span>
-          <textarea value={form.comment} onChange={set('comment')} rows="3" />
-        </label>
-      </div>
-      <div className="form-actions">
-        <button type="submit" className="btn btn-primary">Сохранить</button>
-        <button type="button" className="btn" onClick={onCancel}>Отмена</button>
-      </div>
-    </form>
+    <div
+      className="modal-backdrop"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onCancel();
+      }}
+    >
+      <form className="modal" onSubmit={submit}>
+        <h2 className="modal-title">Новая заявка</h2>
+
+        <div className="field">
+          <label htmlFor="lead-title">Тема заявки *</label>
+          <input
+            id="lead-title"
+            value={form.title}
+            onChange={set('title')}
+            placeholder="Например: забор, участок 12"
+            autoFocus
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="lead-client">Клиент *</label>
+          <input
+            id="lead-client"
+            value={form.client}
+            onChange={set('client')}
+            placeholder="ФИО или компания"
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="lead-phone">Телефон</label>
+          <input
+            id="lead-phone"
+            value={form.phone}
+            onChange={set('phone')}
+            placeholder="+7 ..."
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="lead-object">Объект / адрес</label>
+          <input
+            id="lead-object"
+            value={form.object}
+            onChange={set('object')}
+            placeholder="Адрес объекта"
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="lead-comment">Комментарий</label>
+          <textarea
+            id="lead-comment"
+            value={form.comment}
+            onChange={set('comment')}
+            rows="3"
+          />
+        </div>
+
+        <div className="modal-actions">
+          <button type="button" className="btn-secondary" onClick={onCancel}>
+            Отмена
+          </button>
+          <button type="submit" className="btn-primary">
+            Сохранить
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }

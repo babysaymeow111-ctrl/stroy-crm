@@ -9,7 +9,7 @@ import {
   readFileAsDataUrl,
   docPack,
 } from '../api/leadsApi.js';
-import { docFileUrl } from '../api/client.js';
+import { docFileUrl, api } from '../api/client.js';
 import { TEMPLATES, downloadTemplate } from './docTemplates.js';
 import { formatSize, DOC_ACCEPT, DOC_MAX_SIZE } from '../data/leads.js';
 import { statusInfo } from '../pages/sales/leadStatus.jsx';
@@ -41,6 +41,124 @@ const ACTION_LABEL = {
   'employee.added': 'Добавлен сотрудник',
   'employee.removed': 'Удалён сотрудник',
 };
+
+// секция клиентского портала: ссылка + чат с клиентом (роадмап 2.0)
+function PortalSection({ leadId }) {
+  const [link, setLink] = useState(null);
+  const [msgs, setMsgs] = useState([]);
+  const [text, setText] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setLink(null);
+    setMsgs([]);
+    setText('');
+    setError('');
+  }, [leadId]);
+
+  const loadMsgs = useCallback(() => {
+    api(`/leads/${encodeURIComponent(leadId)}/portal/messages`)
+      .then(setMsgs)
+      .catch(() => {});
+  }, [leadId]);
+
+  const openPortal = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const r = await api(`/leads/${encodeURIComponent(leadId)}/portal`, {
+        method: 'POST',
+      });
+      setLink(window.location.origin + '/portal/' + r.token);
+      loadMsgs();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const send = async (e) => {
+    e.preventDefault();
+    if (!text.trim()) return;
+    setBusy(true);
+    try {
+      await api(`/leads/${encodeURIComponent(leadId)}/portal/messages`, {
+        method: 'POST',
+        body: { text: text.trim() },
+      });
+      setText('');
+      loadMsgs();
+    } catch (e2) {
+      setError(e2.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="portal-section-inner">
+      {error && <div className="login-error">{error}</div>}
+      {!link ? (
+        <button className="btn-secondary" disabled={busy} onClick={openPortal}>
+          {busy ? 'Открываю…' : 'Открыть портал клиента'}
+        </button>
+      ) : (
+        <>
+          <div className="portal-link-row">
+            <input
+              className="portal-link-input"
+              readOnly
+              value={link}
+              onFocus={(e) => e.target.select()}
+            />
+            <button
+              className="btn-secondary"
+              onClick={() => {
+                navigator.clipboard
+                  ?.writeText(link)
+                  .then(() => {
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1500);
+                  })
+                  .catch(() => {});
+              }}
+            >
+              {copied ? '✓' : 'Копировать'}
+            </button>
+          </div>
+          <div className="portal-mgr-chat">
+            {msgs.length === 0 && (
+              <p className="settings-hint">Сообщений от клиента пока нет.</p>
+            )}
+            {msgs.map((m) => (
+              <div
+                key={m.id}
+                className={'portal-msg' + (m.fromMe ? ' mine' : '')}
+              >
+                <div className="portal-msg-text">{m.text}</div>
+                <div className="portal-msg-time">{fmtDate(m.createdAt)}</div>
+              </div>
+            ))}
+          </div>
+          <form className="portal-chat-form" onSubmit={send}>
+            <input
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Ответ клиенту…"
+              maxLength={2000}
+            />
+            <button className="btn-primary" type="submit" disabled={busy || !text.trim()}>
+              Ответить
+            </button>
+          </form>
+        </>
+      )}
+    </div>
+  );
+}
 
 // Правая панель: подробности заявки, документы и история вместо модальных окон.
 export default function LeadPanel({
@@ -234,6 +352,11 @@ export default function LeadPanel({
               <dd>{fmtDate(lead.updatedAt)}</dd>
             </div>
           </dl>
+        </section>
+
+        <section className="panel-section">
+          <h3>Клиентский портал</h3>
+          <PortalSection leadId={lead.id} />
         </section>
 
         <section className="panel-section">

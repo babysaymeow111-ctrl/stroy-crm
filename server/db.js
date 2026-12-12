@@ -208,6 +208,46 @@ db.exec(`
     enabled INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL
   );
+
+  -- клиентский портал 2.0 (роадмап): ссылка, чат, подпись, оплата
+  CREATE TABLE IF NOT EXISTS portal_links (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    lead_id TEXT NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    token TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS portal_messages (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    lead_id TEXT NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    sender TEXT NOT NULL,
+    sender_name TEXT NOT NULL DEFAULT '',
+    text TEXT NOT NULL,
+    is_read INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS portal_signatures (
+    id TEXT PRIMARY KEY,
+    lead_id TEXT NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    signer_name TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS portal_payments (
+    id TEXT PRIMARY KEY,
+    lead_id TEXT NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    amount INTEGER NOT NULL,
+    method TEXT NOT NULL DEFAULT 'sbp',
+    status TEXT NOT NULL DEFAULT 'paid',
+    created_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_portal_links_lead ON portal_links(lead_id);
+  CREATE INDEX IF NOT EXISTS idx_portal_msgs_lead ON portal_messages(lead_id);
+  CREATE INDEX IF NOT EXISTS idx_portal_msgs_unread ON portal_messages(company_id, is_read);
 `);
 
 // миграция: сотрудник, созданный директором, обязан сменить пароль при первом входе

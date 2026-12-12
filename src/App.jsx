@@ -22,6 +22,7 @@ import PurchasesModule from './pages/purchases/PurchasesModule.jsx';
 import ObjectsModule from './pages/objects/ObjectsModule.jsx';
 import Settings from './pages/Settings.jsx';
 import Automation from './pages/Automation.jsx';
+import PortalPage from './pages/PortalPage.jsx';
 
 const NEW_MODULES = {
   estimates: EstimatesModule,
@@ -100,6 +101,11 @@ function Shell() {
   const location = useLocation();
   const [showRegister, setShowRegister] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+
+  // публичный портал клиента: доступ без входа в систему
+  if (location.pathname.startsWith('/portal/')) {
+    return <PortalPage token={decodeURIComponent(location.pathname.slice(8))} />;
+  }
 
   // при переходе на другую страницу мобильное меню закрывается
   useEffect(() => {

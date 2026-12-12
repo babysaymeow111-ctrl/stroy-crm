@@ -756,6 +756,198 @@ app.post('/api/leads/:id/doc-pack', auth, (req, res) => {
   res.json({ created, skipped });
 });
 
+// ---------- клиентский портал 2.0 (роадмап) ----------
+
+// клиентские стадии для прогресса в портале
+const PORTAL_STAGES = [
+  { id: 'accept', label: 'Заявка принята', statuses: ['new'] },
+  { id: 'work', label: 'Работаем', statuses: ['work', 'legal', 'quote', 'contract', 'accounting'] },
+  { id: 'construction', label: 'Строительство', statuses: ['construction'] },
+  { id: 'done', label: 'Готово', statuses: ['done'] },
+];
+
+const portalStageIndex = (status) => {
+  if (status === 'lost') return -1;
+  const i = PORTAL_STAGES.findIndex((s) => s.statuses.includes(status));
+  return i;
+};
+
+const getPortal = (token) => {
+  const link = db.prepare('SELECT * FROM portal_links WHERE token = ?').get(token);
+  if (!link) return null;
+  const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(link.lead_id);
+  const company = db.prepare('SELECT * FROM companies WHERE id = ?').get(link.company_id);
+  if (!lead || !company) return null;
+  return { link, lead, company };
+};
+
+const publicPortalMessage = (m) => ({
+  id: m.id,
+  fromMe: m.sender !== 'client',
+  senderName: m.sender === 'client' ? 'Вы' : m.sender_name || 'Менеджер',
+  text: m.text,
+  createdAt: m.created_at,
+});
+
+// публичная страница портала: статус, чат, подпись, оплата
+app.get('/api/portal/:token', (req, res) => {
+  const ctx = getPortal(req.params.token);
+  if (!ctx) return res.status(404).json({ error: 'Ссылка недействительна или устарела' });
+  const { link, lead, company } = ctx;
+  const owner = db.prepare(
+    'SELECT name FROM users WHERE company_id = ? AND username = ?'
+  ).get(lead.company_id, lead.owner);
+  const messages = db.prepare(
+    'SELECT * FROM portal_messages WHERE lead_id = ? ORDER BY created_at'
+  ).all(lead.id);
+  const signature = db.prepare(
+    'SELECT * FROM portal_signatures WHERE lead_id = ? ORDER BY created_at DESC LIMIT 1'
+  ).get(lead.id);
+  const payments = db.prepare(
+    'SELECT * FROM portal_payments WHERE lead_id = ? ORDER BY created_at'
+  ).all(lead.id);
+  const stageIndex = portalStageIndex(lead.status);
+  res.json({
+    company: company.name,
+    lead: {
+      title: lead.title, client: lead.client, object: lead.object,
+      status: lead.status, comment: lead.comment,
+    },
+    managerName: owner ? owner.name : 'Ваш менеджер',
+    stageIndex,
+    stages: PORTAL_STAGES.map((s) => s.label),
+    isLost: lead.status === 'lost',
+    messages: messages.map(publicPortalMessage),
+    signature: signature ? { name: signature.signer_name, at: signature.created_at } : null,
+    payments: payments.map((p) => ({ amount: p.amount, method: p.method, status: p.status, at: p.created_at })),
+  });
+});
+
+// клиент пишет в чат
+app.post('/api/portal/:token/messages', (req, res) => {
+  const ctx = getPortal(req.params.token);
+  if (!ctx) return res.status(404).json({ error: 'Ссылка недействительна' });
+  const text = String((req.body || {}).text || '').trim();
+  if (!text) return res.status(400).json({ error: 'Пустое сообщение' });
+  const { lead } = ctx;
+  const now = new Date().toISOString();
+  const id = crypto.randomUUID();
+  db.prepare(
+    `INSERT INTO portal_messages (id, company_id, lead_id, sender, sender_name, text, is_read, created_at)
+     VALUES (?, ?, ?, 'client', '', ?, 0, ?)`
+  ).run(id, lead.company_id, lead.id, text.slice(0, 2000), now);
+  if (lead.owner) {
+    notify(lead.company_id, lead.owner, lead.id,
+      `Сообщение от клиента по заявке «${lead.title}»`);
+  }
+  res.json({ ok: true, message: publicPortalMessage({ id, sender: 'client', sender_name: '', text, created_at: now }) });
+});
+
+// онлайн-подпись (демо)
+app.post('/api/portal/:token/sign', (req, res) => {
+  const ctx = getPortal(req.params.token);
+  if (!ctx) return res.status(404).json({ error: 'Ссылка недействительна' });
+  const name = String((req.body || {}).name || '').trim();
+  if (!name) return res.status(400).json({ error: 'Укажите имя и фамилию' });
+  const { lead } = ctx;
+  const now = new Date().toISOString();
+  db.prepare(
+    'INSERT INTO portal_signatures (id, lead_id, signer_name, created_at) VALUES (?, ?, ?, ?)'
+  ).run(crypto.randomUUID(), lead.id, name.slice(0, 200), now);
+  audit(lead.company_id, name, lead.id, 'portal.signed', 'Онлайн-подпись (демо)');
+  if (lead.owner) {
+    notify(lead.company_id, lead.owner, lead.id,
+      `Клиент (${name}) подписал документы онлайн по заявке «${lead.title}»`);
+  }
+  res.json({ ok: true, signature: { name, at: now } });
+});
+
+// оплата СБП (демо)
+app.post('/api/portal/:token/pay', (req, res) => {
+  const ctx = getPortal(req.params.token);
+  if (!ctx) return res.status(404).json({ error: 'Ссылка недействительна' });
+  const amount = Math.max(0, Math.round(Number((req.body || {}).amount) || 0));
+  if (!amount) return res.status(400).json({ error: 'Укажите сумму' });
+  const { lead } = ctx;
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO portal_payments (id, lead_id, amount, method, status, created_at)
+     VALUES (?, ?, ?, 'sbp', 'paid', ?)`
+  ).run(crypto.randomUUID(), lead.id, amount, now);
+  audit(lead.company_id, 'Клиент', lead.id, 'portal.paid', `Оплата СБП (демо): ${amount} ₽`);
+  if (lead.owner) {
+    notify(lead.company_id, lead.owner, lead.id,
+      `Клиент оплатил ${amount.toLocaleString('ru-RU')} ₽ по заявке «${lead.title}» (СБП, демо)`);
+  }
+  res.json({ ok: true, amount });
+});
+
+// менеджер: создать/получить ссылку портала
+app.post('/api/leads/:id/portal', auth, (req, res) => {
+  const lead = db.prepare(
+    'SELECT * FROM leads WHERE id = ? AND company_id = ?'
+  ).get(req.params.id, req.user.company_id);
+  if (!lead) return res.status(404).json({ error: 'Заявка не найдена' });
+  let link = db.prepare(
+    'SELECT * FROM portal_links WHERE lead_id = ?'
+  ).get(lead.id);
+  if (!link) {
+    link = {
+      id: crypto.randomUUID(), token: crypto.randomUUID().replace(/-/g, ''),
+      created_at: new Date().toISOString(),
+    };
+    db.prepare(
+      'INSERT INTO portal_links (id, company_id, lead_id, token, created_at) VALUES (?, ?, ?, ?, ?)'
+    ).run(link.id, req.company.id, lead.id, link.token, link.created_at);
+  }
+  res.json({ token: link.token });
+});
+
+// менеджер: список незапрочитанных сообщений клиентов
+app.get('/api/portal-unread', auth, (req, res) => {
+  const rows = db.prepare(
+    `SELECT lead_id, COUNT(*) AS cnt FROM portal_messages
+     WHERE company_id = ? AND sender = 'client' AND is_read = 0
+     GROUP BY lead_id`
+  ).all(req.company.id);
+  res.json(rows.map((r) => ({ leadId: r.lead_id, count: r.cnt })));
+});
+
+// менеджер: чат с клиентом по заявке
+app.get('/api/leads/:id/portal/messages', auth, (req, res) => {
+  const lead = db.prepare(
+    'SELECT * FROM leads WHERE id = ? AND company_id = ?'
+  ).get(req.params.id, req.user.company_id);
+  if (!lead) return res.status(404).json({ error: 'Заявка не найдена' });
+  db.prepare(
+    `UPDATE portal_messages SET is_read = 1
+     WHERE lead_id = ? AND sender = 'client' AND is_read = 0`
+  ).run(lead.id);
+  const messages = db.prepare(
+    'SELECT * FROM portal_messages WHERE lead_id = ? ORDER BY created_at'
+  ).all(lead.id);
+  res.json(messages.map(publicPortalMessage));
+});
+
+// менеджер: ответ клиенту
+app.post('/api/leads/:id/portal/messages', auth, (req, res) => {
+  const lead = db.prepare(
+    'SELECT * FROM leads WHERE id = ? AND company_id = ?'
+  ).get(req.params.id, req.user.company_id);
+  if (!lead) return res.status(404).json({ error: 'Заявка не найдена' });
+  const text = String((req.body || {}).text || '').trim();
+  if (!text) return res.status(400).json({ error: 'Пустое сообщение' });
+  const now = new Date().toISOString();
+  const id = crypto.randomUUID();
+  db.prepare(
+    `INSERT INTO portal_messages (id, company_id, lead_id, sender, sender_name, text, is_read, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 1, ?)`
+  ).run(id, req.company.id, lead.id, req.user.username, req.user.name, text.slice(0, 2000), now);
+  const link = db.prepare('SELECT token FROM portal_links WHERE lead_id = ?').get(lead.id);
+  if (link) fireWebhooks(req.company.id, 'portal.message', { leadId: lead.id, from: 'manager' });
+  res.json({ ok: true });
+});
+
 // ---------- история заявки (аудит) ----------
 app.get('/api/leads/:id/history', auth, (req, res) => {
   const rows = db.prepare(

@@ -9,7 +9,7 @@ import {
   readFileAsDataUrl,
   docPack,
 } from '../api/leadsApi.js';
-import { docFileUrl, api } from '../api/client.js';
+import { docFileUrl, photoFileUrl, api } from '../api/client.js';
 import { TEMPLATES, downloadTemplate } from './docTemplates.js';
 import { formatSize, DOC_ACCEPT, DOC_MAX_SIZE } from '../data/leads.js';
 import { statusInfo } from '../pages/sales/leadStatus.jsx';
@@ -37,6 +37,11 @@ const ACTION_LABEL = {
   'docpack.generated': 'Автопакет документов',
   'rule.triggered': 'Сработало правило',
   'rule.assign': 'Правило назначило ответственного',
+  'photo.uploaded': 'Загружен фотоотчёт',
+  'photo.removed': 'Удалён фотоотчёт',
+  'stage.added': 'Добавлен этап',
+  'stage.done': 'Этап выполнен',
+  'stage.removed': 'Удалён этап',
   'password.changed': 'Сменён пароль',
   'employee.added': 'Добавлен сотрудник',
   'employee.removed': 'Удалён сотрудник',
@@ -156,6 +161,234 @@ function PortalSection({ leadId }) {
           </form>
         </>
       )}
+    </div>
+  );
+}
+
+// секция фотоотчётов с объекта (роадмап 2.0)
+function PhotoSection({ leadId }) {
+  const [photos, setPhotos] = useState([]);
+  const [urls, setUrls] = useState({});
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const camRef = useRef(null);
+
+  const load = useCallback(() => {
+    api(`/leads/${encodeURIComponent(leadId)}/photos`)
+      .then(async (list) => {
+        setPhotos(list);
+        for (const p of list) {
+          if (!urls[p.id]) {
+            photoFileUrl(p.id).then((u) => setUrls((m) => ({ ...m, [p.id]: u }))).catch(() => {});
+          }
+        }
+      })
+      .catch(() => setPhotos([]));
+  }, [leadId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    setPhotos([]);
+    setUrls({});
+    setError('');
+    if (leadId) load();
+  }, [leadId, load]);
+
+  const onFile = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    setError('');
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Фото больше 5 МБ — выберите поменьше.');
+      return;
+    }
+    const caption = window.prompt('Подпись к фото (необязательно):') || '';
+    setBusy(true);
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      await api(`/leads/${encodeURIComponent(leadId)}/photos`, {
+        method: 'POST',
+        body: { caption, name: file.name, dataUrl },
+      });
+      load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (p) => {
+    try {
+      await api(`/photos/${encodeURIComponent(p.id)}`, { method: 'DELETE' });
+      load();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  return (
+    <div className="portal-section-inner">
+      {error && <div className="login-error">{error}</div>}
+      {photos.length === 0 && (
+        <p className="settings-hint">Фотоотчётов пока нет.</p>
+      )}
+      {photos.length > 0 && (
+        <div className="photo-grid">
+          {photos.map((p) => (
+            <div key={p.id} className="photo-item" title={p.caption || `${p.author}, ${fmtDate(p.createdAt)}`}>
+              {urls[p.id] ? (
+                <img src={urls[p.id]} alt={p.caption || 'фотоотчёт'} loading="lazy" />
+              ) : (
+                <div className="photo-placeholder">…</div>
+              )}
+              <div className="photo-item-meta">
+                <span>{p.caption || p.author}</span>
+                <button
+                  className="icon-btn danger"
+                  title="Удалить фото"
+                  onClick={() => remove(p)}
+                >
+                  <Icon name="trash" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <input
+        ref={camRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        capture="environment"
+        style={{ display: 'none' }}
+        onChange={onFile}
+      />
+      <button className="btn-secondary" disabled={busy} onClick={() => camRef.current?.click()}>
+        {busy ? 'Загружаю…' : '📷 Добавить фото с объекта'}
+      </button>
+    </div>
+  );
+}
+
+// секция календаря этапов заявки (роадмап 2.0)
+function StagesSection({ leadId }) {
+  const [stages, setStages] = useState([]);
+  const [name, setName] = useState('');
+  const [dueDate, setDueDate] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    api(`/leads/${encodeURIComponent(leadId)}/stages`)
+      .then(setStages)
+      .catch(() => setStages([]));
+  }, [leadId]);
+
+  useEffect(() => {
+    setStages([]);
+    setName('');
+    setDueDate('');
+    setError('');
+    if (leadId) load();
+  }, [leadId, load]);
+
+  const today = new Date().toISOString().slice(0, 10);
+
+  const add = async (e) => {
+    e.preventDefault();
+    if (!name.trim() || !dueDate) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/leads/${encodeURIComponent(leadId)}/stages`, {
+        method: 'POST',
+        body: { name: name.trim(), dueDate },
+      });
+      setName('');
+      setDueDate('');
+      load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const patch = async (s, body) => {
+    try {
+      await api(`/stages/${encodeURIComponent(s.id)}`, { method: 'PATCH', body });
+      load();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const remove = async (s) => {
+    try {
+      await api(`/stages/${encodeURIComponent(s.id)}`, { method: 'DELETE' });
+      load();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  return (
+    <div className="portal-section-inner">
+      {error && <div className="login-error">{error}</div>}
+      {stages.length > 0 && (
+        <ul className="stage-list">
+          {stages.map((s) => {
+            const overdue = !s.done && s.dueDate < today;
+            return (
+              <li
+                key={s.id}
+                className={'stage-item' + (s.done ? ' done' : '') + (overdue ? ' overdue' : '')}
+              >
+                <label className="stage-check">
+                  <input
+                    type="checkbox"
+                    checked={s.done}
+                    onChange={(e) => patch(s, { done: e.target.checked })}
+                  />
+                  <span className="stage-name">{s.name}</span>
+                </label>
+                <span className="stage-date">
+                  {s.dueDate.split('-').reverse().join('.')}
+                  {overdue && ' ⚠'}
+                </span>
+                <button
+                  className="icon-btn danger"
+                  title="Удалить этап"
+                  onClick={() => remove(s)}
+                >
+                  <Icon name="trash" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <form className="stage-form" onSubmit={add}>
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Этап (например, «Замер»)"
+          maxLength={200}
+        />
+        <input
+          type="date"
+          value={dueDate}
+          onChange={(e) => setDueDate(e.target.value)}
+          aria-label="Срок этапа"
+        />
+        <button className="btn-primary" type="submit" disabled={busy || !name.trim() || !dueDate}>
+          Добавить
+        </button>
+      </form>
+      <p className="settings-hint">
+        О сроках этапов владелец заявки получит уведомление — один раз в день.
+      </p>
     </div>
   );
 }
@@ -357,6 +590,16 @@ export default function LeadPanel({
         <section className="panel-section">
           <h3>Клиентский портал</h3>
           <PortalSection leadId={lead.id} />
+        </section>
+
+        <section className="panel-section">
+          <h3>Фотоотчёты с объекта</h3>
+          <PhotoSection leadId={lead.id} />
+        </section>
+
+        <section className="panel-section">
+          <h3>Календарь этапов</h3>
+          <StagesSection leadId={lead.id} />
         </section>
 
         <section className="panel-section">

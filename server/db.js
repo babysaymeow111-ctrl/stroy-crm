@@ -248,6 +248,33 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_portal_links_lead ON portal_links(lead_id);
   CREATE INDEX IF NOT EXISTS idx_portal_msgs_lead ON portal_messages(lead_id);
   CREATE INDEX IF NOT EXISTS idx_portal_msgs_unread ON portal_messages(company_id, is_read);
+
+  CREATE TABLE IF NOT EXISTS photo_reports (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    lead_id TEXT NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    caption TEXT NOT NULL DEFAULT '',
+    stored_path TEXT NOT NULL,
+    author TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_photo_reports_lead ON photo_reports(lead_id);
+
+  CREATE TABLE IF NOT EXISTS lead_stages (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    lead_id TEXT NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    due_date TEXT NOT NULL,
+    done INTEGER NOT NULL DEFAULT 0,
+    done_at TEXT,
+    notified_key TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_lead_stages_lead ON lead_stages(lead_id);
+  CREATE INDEX IF NOT EXISTS idx_lead_stages_due ON lead_stages(company_id, done, due_date);
 `);
 
 // миграция: сотрудник, созданный директором, обязан сменить пароль при первом входе

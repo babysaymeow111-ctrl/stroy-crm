@@ -777,6 +777,119 @@ a {
   margin: 0;
 }
 
+/* фотоотчёты и календарь этапов (роадмап 2.0, батч 4) */
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.photo-item {
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #f7f8f5;
+}
+
+.photo-item img {
+  width: 100%;
+  height: 90px;
+  object-fit: cover;
+  display: block;
+}
+
+.photo-placeholder {
+  height: 90px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-secondary);
+}
+
+.photo-item-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 4px 6px;
+  font-size: 11px;
+  color: var(--ink-secondary);
+}
+
+.photo-item-meta span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stage-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stage-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+
+.stage-item.done .stage-name {
+  text-decoration: line-through;
+  color: var(--ink-secondary);
+}
+
+.stage-item.overdue {
+  border-color: #d8b4ae;
+  background: #faf1ef;
+}
+
+.stage-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.stage-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stage-date {
+  font-size: 12px;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.stage-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stage-form input {
+  border: 1px solid var(--border-hairline);
+  border-radius: 8px;
+  padding: 7px 9px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.stage-form input:focus {
+  outline: none;
+  border-color: #587950;
+}
+
 .card-title {
   font-size: 14px;
   font-weight: 500;

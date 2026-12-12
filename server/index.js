@@ -590,6 +590,197 @@ app.delete('/api/leads/:id/documents/:docId', auth, (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- фотоотчёты с объекта (роадмап 2.0, 4–6 мес.) ----------
+
+const PHOTO_ACCEPT = ['.jpg', '.jpeg', '.png', '.webp'];
+const PHOTO_MIME = {
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp'
+};
+const PHOTO_MAX_SIZE = 5 * 1024 * 1024;
+
+function publicPhoto(p) {
+  return {
+    id: p.id,
+    caption: p.caption,
+    author: p.author,
+    createdAt: p.created_at,
+    fileUrl: `/api/photos/${p.id}/file`
+  };
+}
+
+app.get('/api/leads/:id/photos', auth, (req, res) => {
+  const lead = db.prepare(
+    'SELECT * FROM leads WHERE id = ? AND company_id = ?'
+  ).get(req.params.id, req.user.company_id);
+  if (!lead) return res.status(404).json({ error: 'Заявка не найдена' });
+  const photos = db.prepare(
+    'SELECT * FROM photo_reports WHERE lead_id = ? ORDER BY created_at DESC'
+  ).all(lead.id);
+  res.json(photos.map(publicPhoto));
+});
+
+app.post('/api/leads/:id/photos', auth, (req, res) => {
+  const lead = db.prepare(
+    'SELECT * FROM leads WHERE id = ? AND company_id = ?'
+  ).get(req.params.id, req.user.company_id);
+  if (!lead) return res.status(404).json({ error: 'Заявка не найдена' });
+  const { caption, dataUrl, name } = req.body || {};
+  if (!dataUrl) return res.status(400).json({ error: 'Фото не передано' });
+  const ext = PHOTO_ACCEPT.find((e) => String(name || '').toLowerCase().endsWith(e)) || '.jpg';
+  const base64 = String(dataUrl).includes(',') ? String(dataUrl).split(',')[1] : dataUrl;
+  const buf = Buffer.from(base64, 'base64');
+  if (buf.length > PHOTO_MAX_SIZE) return res.status(400).json({ error: 'Фото больше 5 МБ' });
+
+  const id = crypto.randomUUID();
+  const storedPath = join(UPLOADS_DIR, `${id}${ext}`);
+  writeFileSync(storedPath, buf);
+  db.prepare(
+    `INSERT INTO photo_reports (id, company_id, lead_id, caption, stored_path, author, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run(id, req.user.company_id, lead.id, String(caption || '').slice(0, 300), storedPath, req.user.name, new Date().toISOString());
+  audit(req.user.company_id, req.user.name, lead.id, 'photo.uploaded', String(caption || '').slice(0, 100) || name || 'фото');
+  if (lead.owner && lead.owner !== req.user.username) {
+    notify(req.user.company_id, lead.owner, lead.id, `${req.user.name} добавил(а) фотоотчёт по заявке «${lead.title}»`);
+  }
+  const photo = db.prepare('SELECT * FROM photo_reports WHERE id = ?').get(id);
+  res.json(publicPhoto(photo));
+});
+
+app.get('/api/photos/:photoId/file', auth, (req, res) => {
+  const photo = db.prepare(
+    'SELECT * FROM photo_reports WHERE id = ? AND company_id = ?'
+  ).get(req.params.photoId, req.user.company_id);
+  if (!photo || !existsSync(photo.stored_path)) return res.status(404).json({ error: 'Фото не найдено' });
+  const ext = extname(photo.stored_path);
+  res.setHeader('Content-Type', PHOTO_MIME[ext] || 'image/jpeg');
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  res.end(readFileSync(photo.stored_path));
+});
+
+app.delete('/api/photos/:photoId', auth, (req, res) => {
+  const photo = db.prepare(
+    'SELECT * FROM photo_reports WHERE id = ? AND company_id = ?'
+  ).get(req.params.photoId, req.user.company_id);
+  if (!photo) return res.status(404).json({ error: 'Фото не найдено' });
+  if (req.user.role !== 'director' && photo.author !== req.user.name) {
+    return res.status(403).json({ error: 'Удалить может автор фото или директор' });
+  }
+  if (existsSync(photo.stored_path)) rmSync(photo.stored_path);
+  db.prepare('DELETE FROM photo_reports WHERE id = ?').run(photo.id);
+  audit(req.user.company_id, req.user.name, photo.lead_id, 'photo.removed', '');
+  res.json({ ok: true });
+});
+
+// ---------- календарь этапов заявки (роадмап 2.0, 4–6 мес.) ----------
+
+function publicStage(s) {
+  return {
+    id: s.id,
+    name: s.name,
+    dueDate: s.due_date,
+    done: !!s.done,
+    doneAt: s.done_at || null
+  };
+}
+
+app.get('/api/leads/:id/stages', auth, (req, res) => {
+  const lead = db.prepare(
+    'SELECT * FROM leads WHERE id = ? AND company_id = ?'
+  ).get(req.params.id, req.user.company_id);
+  if (!lead) return res.status(404).json({ error: 'Заявка не найдена' });
+  const stages = db.prepare(
+    'SELECT * FROM lead_stages WHERE lead_id = ? ORDER BY due_date ASC, created_at ASC'
+  ).all(lead.id);
+  res.json(stages.map(publicStage));
+});
+
+app.post('/api/leads/:id/stages', auth, (req, res) => {
+  const lead = db.prepare(
+    'SELECT * FROM leads WHERE id = ? AND company_id = ?'
+  ).get(req.params.id, req.user.company_id);
+  if (!lead) return res.status(404).json({ error: 'Заявка не найдена' });
+  const { name, dueDate } = req.body || {};
+  if (!String(name || '').trim()) return res.status(400).json({ error: 'Укажите название этапа' });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dueDate || ''))) {
+    return res.status(400).json({ error: 'Укажите дату этапа (ГГГГ-ММ-ДД)' });
+  }
+  const id = crypto.randomUUID();
+  db.prepare(
+    `INSERT INTO lead_stages (id, company_id, lead_id, name, due_date, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(id, req.user.company_id, lead.id, String(name).trim().slice(0, 200), dueDate, new Date().toISOString());
+  audit(req.user.company_id, req.user.name, lead.id, 'stage.added', String(name).trim());
+  const stage = db.prepare('SELECT * FROM lead_stages WHERE id = ?').get(id);
+  res.json(publicStage(stage));
+});
+
+app.patch('/api/stages/:stageId', auth, (req, res) => {
+  const stage = db.prepare(
+    'SELECT * FROM lead_stages WHERE id = ? AND company_id = ?'
+  ).get(req.params.stageId, req.user.company_id);
+  if (!stage) return res.status(404).json({ error: 'Этап не найден' });
+  const { name, dueDate, done } = req.body || {};
+  if (name !== undefined) {
+    const n = String(name).trim();
+    if (!n) return res.status(400).json({ error: 'Название этапа не может быть пустым' });
+    db.prepare('UPDATE lead_stages SET name = ? WHERE id = ?').run(n.slice(0, 200), stage.id);
+  }
+  if (dueDate !== undefined) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dueDate))) {
+      return res.status(400).json({ error: 'Дата этапа неверна' });
+    }
+    db.prepare('UPDATE lead_stages SET due_date = ?, notified_key = \'\' WHERE id = ?').run(dueDate, stage.id);
+  }
+  if (done !== undefined) {
+    db.prepare('UPDATE lead_stages SET done = ?, done_at = ? WHERE id = ?')
+      .run(done ? 1 : 0, done ? new Date().toISOString() : null, stage.id);
+    if (done) {
+      const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(stage.lead_id);
+      if (lead && lead.owner) {
+        notify(req.user.company_id, lead.owner, lead.id, `Этап «${stage.name}» по заявке «${lead.title}» выполнен`);
+      }
+      audit(req.user.company_id, req.user.name, stage.lead_id, 'stage.done', stage.name);
+    }
+  }
+  res.json(publicStage(db.prepare('SELECT * FROM lead_stages WHERE id = ?').get(stage.id)));
+});
+
+app.delete('/api/stages/:stageId', auth, (req, res) => {
+  const stage = db.prepare(
+    'SELECT * FROM lead_stages WHERE id = ? AND company_id = ?'
+  ).get(req.params.stageId, req.user.company_id);
+  if (!stage) return res.status(404).json({ error: 'Этап не найден' });
+  db.prepare('DELETE FROM lead_stages WHERE id = ?').run(stage.id);
+  audit(req.user.company_id, req.user.name, stage.lead_id, 'stage.removed', stage.name);
+  res.json({ ok: true });
+});
+
+// проверка сроков этапов: раз в час + при старте; уведомление владельцу один раз в день
+function scanDueStages() {
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const stages = db.prepare(
+      `SELECT ls.*, l.title, l.owner FROM lead_stages ls
+       JOIN leads l ON l.id = ls.lead_id
+       WHERE ls.done = 0 AND ls.due_date <= ?`
+    ).all(today);
+    for (const s of stages) {
+      if (s.notified_key === today) continue;
+      const overdue = s.due_date < today;
+      const text = overdue
+        ? `Этап «${s.name}» по заявке «${s.title}» просрочен (срок ${s.due_date.split('-').reverse().join('.')})`
+        : `Сегодня срок этапа «${s.name}» по заявке «${s.title}»`;
+      if (s.owner) notify(s.company_id, s.owner, s.lead_id, text);
+      db.prepare('UPDATE lead_stages SET notified_key = ? WHERE id = ?').run(today, s.id);
+    }
+  } catch (e) {
+    console.error('[stages] scan error:', e.message);
+  }
+}
+
+setInterval(scanDueStages, 60 * 60 * 1000);
+setTimeout(scanDueStages, 5 * 1000);
+
 // ---------- автопакет документов (роадмап 2.0, 1–4 мес.) ----------
 
 // CRC32 для zip-записей

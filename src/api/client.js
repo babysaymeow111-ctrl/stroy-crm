@@ -76,3 +76,12 @@ export async function docFileUrl(docId) {
   if (!res.ok) throw new Error('Не удалось скачать файл');
   return URL.createObjectURL(await res.blob());
 }
+
+// Загрузить фото с авторизацией → object URL для превью.
+export async function photoFileUrl(photoId) {
+  const res = await fetch(`${getApiBase()}/api/photos/${photoId}/file`, {
+    headers: { Authorization: 'Bearer ' + (getToken() || '') },
+  });
+  if (!res.ok) throw new Error('Не удалось загрузить фото');
+  return URL.createObjectURL(await res.blob());
+}

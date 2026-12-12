@@ -21,6 +21,7 @@ import EstimatesModule from './pages/estimates/EstimatesModule.jsx';
 import PurchasesModule from './pages/purchases/PurchasesModule.jsx';
 import ObjectsModule from './pages/objects/ObjectsModule.jsx';
 import Settings from './pages/Settings.jsx';
+import Automation from './pages/Automation.jsx';
 
 const NEW_MODULES = {
   estimates: EstimatesModule,
@@ -88,6 +89,7 @@ function pageTitle(pathname) {
   const id = pathname.replace(/^\/module\//, '');
   if (id === 'employees') return 'Сотрудники';
   if (id === 'settings') return 'Настройки';
+  if (id === 'automation') return 'Автоматизация';
   if (DEPARTMENTS[id]) return DEPARTMENTS[id].title;
   const mod = modules.find((m) => m.id === id);
   return mod ? mod.title : 'СтройCRM';
@@ -206,6 +208,17 @@ function Shell() {
                   </NavLink>
                 </li>
               )}
+              <li>
+                <NavLink
+                  to="/module/automation"
+                  className={({ isActive }) =>
+                    'nav-item' + (isActive ? ' active' : '')
+                  }
+                >
+                  <Icon name="settings" />
+                  Автоматизация
+                </NavLink>
+              </li>
               {isDirector && (
                 <li>
                   <NavLink
@@ -276,6 +289,10 @@ function Shell() {
                   <NoAccess />
                 )
               }
+            />
+            <Route
+              path="/module/automation"
+              element={<Automation />}
             />
             <Route path="/module/:moduleId" element={<ModuleRouter />} />
             <Route path="*" element={<NotFound />} />

@@ -7,6 +7,7 @@ import {
   uploadDoc,
   deleteDoc,
   readFileAsDataUrl,
+  docPack,
 } from '../api/leadsApi.js';
 import { docFileUrl } from '../api/client.js';
 import { TEMPLATES, downloadTemplate } from './docTemplates.js';
@@ -33,6 +34,9 @@ const ACTION_LABEL = {
   'document.uploaded': 'Прикреплён файл',
   'document.removed': 'Удалён файл',
   'lead.comment': 'Комментарий',
+  'docpack.generated': 'Автопакет документов',
+  'rule.triggered': 'Сработало правило',
+  'rule.assign': 'Правило назначило ответственного',
   'password.changed': 'Сменён пароль',
   'employee.added': 'Добавлен сотрудник',
   'employee.removed': 'Удалён сотрудник',
@@ -52,6 +56,7 @@ export default function LeadPanel({
   const [commentText, setCommentText] = useState('');
   const [error, setError] = useState('');
   const [dragOver, setDragOver] = useState(false);
+  const [packBusy, setPackBusy] = useState(false);
   const fileRef = useRef(null);
 
   const leadId = lead ? lead.id : null;
@@ -246,6 +251,33 @@ export default function LeadPanel({
             ))}
           </div>
           {error && <div className="login-error">{error}</div>}
+          {canUpload && (
+            <div className="tpl-row">
+              <button
+                className="btn-primary"
+                disabled={packBusy}
+                title="Договор, смета, счёт и акт с данными заявки — одним нажатием"
+                onClick={async () => {
+                  setPackBusy(true);
+                  setError('');
+                  try {
+                    const r = await docPack(lead.id);
+                    reloadAll();
+                    onDocsChanged && onDocsChanged();
+                    if (r.created === 0) {
+                      setError('Все документы пакета уже есть по этой заявке');
+                    }
+                  } catch (e) {
+                    setError(e.message);
+                  } finally {
+                    setPackBusy(false);
+                  }
+                }}
+              >
+                {packBusy ? 'Формирую…' : 'Автопакет документов'}
+              </button>
+            </div>
+          )}
           {canUpload && (
             <div
               className={'upload-row dropzone' + (dragOver ? ' drag-over' : '')}

@@ -194,6 +194,20 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_comments_lead ON lead_comments(lead_id);
   CREATE INDEX IF NOT EXISTS idx_notifs_user ON notifications(company_id, user_username);
   CREATE INDEX IF NOT EXISTS idx_device_tokens_user ON device_tokens(company_id, user_username);
+
+  -- правила автоматизации: «когда событие → делать действие» (роадмап 2.0)
+  CREATE TABLE IF NOT EXISTS automation_rules (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    event TEXT NOT NULL,
+    from_status TEXT NOT NULL DEFAULT '',
+    to_status TEXT NOT NULL DEFAULT '',
+    action_type TEXT NOT NULL,
+    action_value TEXT NOT NULL DEFAULT '',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+  );
 `);
 
 // миграция: сотрудник, созданный директором, обязан сменить пароль при первом входе

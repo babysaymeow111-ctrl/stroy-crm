@@ -351,6 +351,7 @@ app.post('/api/leads', auth, (req, res) => {
   audit(req.user.company_id, req.user.name, id, 'lead.created', b.title.trim());
   fireWebhooks(req.user.company_id, 'lead.created', { id, title: b.title.trim() });
   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(id);
+  runAutomationRules(req.user.company_id, 'lead.created', lead);
   res.json(publicLead(lead));
 });
 
@@ -403,6 +404,7 @@ app.patch('/api/leads/:id', auth, (req, res) => {
     fireWebhooks(req.user.company_id, 'lead.status_changed', {
       id: lead.id, from: lead.status, to: b.status,
     });
+    runAutomationRules(req.user.company_id, 'lead.status_changed', updated, lead.status);
   }
   // уведомления: смена статуса и передача заявки (владельцу и директорам)
   if (statusChanged || b.owner !== undefined) {
@@ -586,6 +588,172 @@ app.delete('/api/leads/:id/documents/:docId', auth, (req, res) => {
   db.prepare('DELETE FROM documents WHERE id = ?').run(doc.id);
   audit(req.user.company_id, req.user.name, doc.lead_id, 'document.removed', doc.name);
   res.json({ ok: true });
+});
+
+// ---------- автопакет документов (роадмап 2.0, 1–4 мес.) ----------
+
+// CRC32 для zip-записей
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[i] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+// минимальный валидный .docx (zip без сжатия) из массива абзацев
+function makeDocx(paragraphs) {
+  const esc = (s) =>
+    String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const body = paragraphs
+    .map((p, i) =>
+      `<w:p><w:r><w:rPr>${i === 0 ? '<w:b/><w:sz w:val="32"/>' : ''}</w:rPr><w:t xml:space="preserve">${esc(p)}</w:t></w:r></w:p>`
+    )
+    .join('');
+  const files = [
+    ['[Content_Types].xml',
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+      `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
+      `<Default Extension="xml" ContentType="application/xml"/>` +
+      `<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>` +
+      `</Types>`],
+    ['_rels/.rels',
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+      `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>` +
+      `</Relationships>`],
+    ['word/document.xml',
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
+      `<w:body>${body}</w:body></w:document>`],
+  ];
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+  for (const [name, content] of files) {
+    const nameBuf = Buffer.from(name, 'utf8');
+    const data = Buffer.from(content, 'utf8');
+    const crc = crc32(data);
+    const local = Buffer.alloc(30 + nameBuf.length);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x0800, 6); // флаг UTF-8
+    local.writeUInt16LE(0, 8); // метод store
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    nameBuf.copy(local, 30);
+    locals.push(local, data);
+    const central = Buffer.alloc(46 + nameBuf.length);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0x0800, 8);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(nameBuf.length, 28);
+    central.writeUInt32LE(offset, 42);
+    nameBuf.copy(central, 46);
+    centrals.push(central);
+    offset += local.length + data.length;
+  }
+  const centralBuf = Buffer.concat(centrals);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(files.length, 8);
+  eocd.writeUInt16LE(files.length, 10);
+  eocd.writeUInt32LE(centralBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, centralBuf, eocd]);
+}
+
+// одна кнопка — комплект документов по заявке (шаблоны .docx)
+app.post('/api/leads/:id/doc-pack', auth, (req, res) => {
+  const lead = db.prepare(
+    'SELECT * FROM leads WHERE id = ? AND company_id = ?'
+  ).get(req.params.id, req.user.company_id);
+  if (!lead) return res.status(404).json({ error: 'Заявка не найдена' });
+  if (!canUploadDocs(req.user)) {
+    return res.status(403).json({ error: 'Пакет документов формируют юрист, бухгалтер и директор' });
+  }
+  const company = db.prepare('SELECT * FROM companies WHERE id = ?').get(req.company.id);
+  const date = new Date().toLocaleDateString('ru-RU');
+  const line = (v) => v || '—';
+  const info = [
+    `Заявка: ${lead.title}`,
+    `Клиент: ${line(lead.client)}`,
+    `Телефон: ${line(lead.phone)}`,
+    `Объект: ${line(lead.object)}`,
+    `Компания: ${company?.name || ''}`,
+    `Дата: ${date}`,
+  ];
+  const packs = [
+    {
+      name: 'Договор.docx',
+      paragraphs: ['ДОГОВОР', `б/н от ${date}`, '', ...info, '',
+        '1. Предмет договора. Исполнитель выполняет работы по объекту, указанному выше.',
+        '2. Стоимость и порядок оплаты определяются приложением (смета).',
+        '3. Сроки: с даты подписания до завершения работ по этапам.',
+        '', 'Подписи сторон: Заказчик ____________ / Исполнитель ____________'],
+    },
+    {
+      name: 'Смета.docx',
+      paragraphs: ['СМЕТА', ...info, '',
+        'Позиции сметы заполняются в модуле «Сметы и калькуляции».',
+        'Итого к оплате: ____________ руб.'],
+    },
+    {
+      name: 'Счёт на оплату.docx',
+      paragraphs: ['СЧЁТ НА ОПЛАТУ', `б/н от ${date}`, ...info, '',
+        'Оплатить по реквизитам компании. Назначение платежа: оплата по договору б/н.'],
+    },
+    {
+      name: 'Акт выполненных работ.docx',
+      paragraphs: ['АКТ ВЫПОЛНЕННЫХ РАБОТ', `от ${date}`, ...info, '',
+        'Работы выполнены в полном объёме, претензий нет.',
+        'Сдал: ____________ / Принял: ____________'],
+    },
+  ];
+  const now = new Date().toISOString();
+  let created = 0;
+  const skipped = [];
+  for (const p of packs) {
+    const existing = db.prepare(
+      'SELECT id FROM documents WHERE lead_id = ? AND name = ?'
+    ).get(lead.id, p.name);
+    if (existing) { skipped.push(p.name); continue; }
+    const id = crypto.randomUUID();
+    const buf = makeDocx(p.paragraphs);
+    const storedPath = join(UPLOADS_DIR, `${id}.docx`);
+    writeFileSync(storedPath, buf);
+    db.prepare(
+      `INSERT INTO documents (id, company_id, lead_id, name, mime, size, stored_path, uploaded_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(id, req.company.id, lead.id, p.name,
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      buf.length, storedPath, req.user.name, now);
+    created++;
+  }
+  audit(req.user.company_id, req.user.name, lead.id, 'docpack.generated',
+    `создано: ${created}, пропущено: ${skipped.join(', ') || 'нет'}`);
+  if (created && lead.owner && lead.owner !== req.user.username) {
+    notify(req.company.id, lead.owner, lead.id,
+      `Сформирован автопакет документов по заявке «${lead.title}» (${created} файл(ов))`);
+  }
+  res.json({ created, skipped });
 });
 
 // ---------- история заявки (аудит) ----------
@@ -1379,6 +1547,177 @@ function pickLeastLoadedSales(companyId) {
   return rows.length ? rows[0].username : null;
 }
 
+// движок правил автоматизации: «когда событие → делать действие» (роадмап 2.0)
+// события: lead.created, lead.status_changed, lead.stale
+// действия: notify (owner | director | username), assign (username | least_loaded), set_status
+function runAutomationRules(companyId, event, lead, prevStatus = '') {
+  let rules;
+  try {
+    rules = db.prepare(
+      `SELECT * FROM automation_rules
+        WHERE company_id = ? AND enabled = 1 AND event = ?`
+    ).all(companyId, event);
+  } catch {
+    return;
+  }
+  for (const r of rules) {
+    try {
+      if (r.from_status && r.from_status !== prevStatus) continue;
+      if (r.to_status && r.to_status !== lead.status) continue;
+      if (r.action_type === 'notify') {
+        const targets = new Set();
+        if (!r.action_value || r.action_value === 'owner') targets.add(lead.owner);
+        else if (r.action_value === 'director') {
+          for (const u of db.prepare(
+            `SELECT username FROM users WHERE company_id = ? AND role = 'director'`
+          ).all(companyId)) targets.add(u.username);
+        } else targets.add(r.action_value);
+        for (const t of targets) {
+          if (!t || t === 'system') continue;
+          notify(companyId, t, lead.id,
+            `Правило «${r.name}»: заявка «${lead.title}» — сработало правило автоматизации`);
+        }
+      } else if (r.action_type === 'assign') {
+        const pick =
+          r.action_value && r.action_value !== 'least_loaded'
+            ? r.action_value
+            : pickLeastLoadedSales(companyId);
+        if (pick && pick !== lead.owner) {
+          db.prepare('UPDATE leads SET owner = ?, updated_at = ? WHERE id = ?')
+            .run(pick, new Date().toISOString(), lead.id);
+          notify(companyId, pick, lead.id,
+            `Правило «${r.name}»: вам назначена заявка «${lead.title}»`);
+          audit(companyId, 'system', lead.id, 'rule.assign', r.name);
+        }
+      } else if (r.action_type === 'set_status' && r.action_value) {
+        if (r.action_value !== lead.status) {
+          db.prepare('UPDATE leads SET status = ?, updated_at = ? WHERE id = ?')
+            .run(r.action_value, new Date().toISOString(), lead.id);
+          audit(companyId, 'system', lead.id, 'rule.status', `${r.name} → ${r.action_value}`);
+        }
+      }
+      audit(companyId, 'system', lead.id, 'rule.triggered',
+        `${r.name}: ${event}${r.to_status ? ' (' + r.to_status + ')' : ''} → ${r.action_type}`);
+    } catch {
+      /* одно правило не должно ронять остальные */
+    }
+  }
+}
+
+// ---------- конструктор автоматизаций (роадмап 2.0, 1–4 мес.) ----------
+
+const RULE_EVENTS = ['lead.created', 'lead.status_changed', 'lead.stale'];
+const RULE_ACTIONS = ['notify', 'assign', 'set_status'];
+
+const AUTOMATION_PRESETS = [
+  {
+    id: 'new_notify_director',
+    title: 'Новая заявка → уведомить директора',
+    rule: { name: 'Новая заявка → директор', event: 'lead.created', fromStatus: '', toStatus: '', actionType: 'notify', actionValue: 'director' },
+  },
+  {
+    id: 'done_notify_owner',
+    title: 'Заявка выиграна → уведомить владельца',
+    rule: { name: 'Выиграна → владелец', event: 'lead.status_changed', fromStatus: '', toStatus: 'done', actionType: 'notify', actionValue: 'owner' },
+  },
+  {
+    id: 'stale_reassign',
+    title: 'Замолчала → передать наименее загруженному',
+    rule: { name: 'Замолчала → перегруппировать', event: 'lead.stale', fromStatus: '', toStatus: '', actionType: 'assign', actionValue: 'least_loaded' },
+  },
+];
+
+app.get('/api/automation/rules', auth, (req, res) => {
+  const rules = db.prepare(
+    'SELECT * FROM automation_rules WHERE company_id = ? ORDER BY created_at'
+  ).all(req.company.id);
+  res.json(rules.map((r) => ({
+    id: r.id, name: r.name, event: r.event,
+    fromStatus: r.from_status, toStatus: r.to_status,
+    actionType: r.action_type, actionValue: r.action_value,
+    enabled: !!r.enabled,
+  })));
+});
+
+app.post('/api/automation/rules', auth, (req, res) => {
+  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  const b = req.body || {};
+  const name = String(b.name || '').trim();
+  if (!name) return res.status(400).json({ error: 'Укажите название правила' });
+  if (!RULE_EVENTS.includes(b.event)) return res.status(400).json({ error: 'Неизвестное событие' });
+  if (!RULE_ACTIONS.includes(b.actionType)) return res.status(400).json({ error: 'Неизвестное действие' });
+  const id = crypto.randomUUID();
+  db.prepare(
+    `INSERT INTO automation_rules (id, company_id, name, event, from_status, to_status, action_type, action_value, enabled, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
+  ).run(id, req.company.id, name, b.event, b.fromStatus || '', b.toStatus || '', b.actionType, b.actionValue || '', new Date().toISOString());
+  audit(req.company.id, req.user.name, null, 'rule.created', name);
+  res.json({ id });
+});
+
+app.patch('/api/automation/rules/:id', auth, (req, res) => {
+  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  const rule = db.prepare(
+    'SELECT * FROM automation_rules WHERE id = ? AND company_id = ?'
+  ).get(req.params.id, req.company.id);
+  if (!rule) return res.status(404).json({ error: 'Правило не найдено' });
+  const b = req.body || {};
+  const sets = [];
+  const vals = [];
+  if (b.enabled !== undefined) { sets.push('enabled = ?'); vals.push(b.enabled ? 1 : 0); }
+  if (b.name !== undefined && String(b.name).trim()) { sets.push('name = ?'); vals.push(String(b.name).trim()); }
+  if (!sets.length) return res.status(400).json({ error: 'Нечего обновлять' });
+  db.prepare(`UPDATE automation_rules SET ${sets.join(', ')} WHERE id = ?`)
+    .run(...vals, rule.id);
+  audit(req.company.id, req.user.name, null, 'rule.updated', rule.name);
+  res.json({ ok: true });
+});
+
+app.delete('/api/automation/rules/:id', auth, (req, res) => {
+  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  const rule = db.prepare(
+    'SELECT * FROM automation_rules WHERE id = ? AND company_id = ?'
+  ).get(req.params.id, req.company.id);
+  if (!rule) return res.status(404).json({ error: 'Правило не найдено' });
+  db.prepare('DELETE FROM automation_rules WHERE id = ?').run(rule.id);
+  audit(req.company.id, req.user.name, null, 'rule.deleted', rule.name);
+  res.json({ ok: true });
+});
+
+// готовые наборы правил одним нажатием
+app.post('/api/automation/presets', auth, (req, res) => {
+  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  const ids = Array.isArray(req.body?.presets) ? req.body.presets : [];
+  let added = 0;
+  for (const p of AUTOMATION_PRESETS.filter((p) => ids.includes(p.id))) {
+    const exists = db.prepare(
+      'SELECT id FROM automation_rules WHERE company_id = ? AND name = ?'
+    ).get(req.company.id, p.rule.name);
+    if (exists) continue;
+    db.prepare(
+      `INSERT INTO automation_rules (id, company_id, name, event, from_status, to_status, action_type, action_value, enabled, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
+    ).run(crypto.randomUUID(), req.company.id, p.rule.name, p.rule.event,
+      p.rule.fromStatus, p.rule.toStatus, p.rule.actionType, p.rule.actionValue,
+      new Date().toISOString());
+    added++;
+  }
+  audit(req.company.id, req.user.name, null, 'rule.presets', `добавлено правил: ${added}`);
+  res.json({ added });
+});
+
+// журнал срабатываний правил
+app.get('/api/automation/log', auth, (req, res) => {
+  const rows = db.prepare(
+    `SELECT * FROM audit_log WHERE company_id = ? AND action IN ('rule.triggered', 'rule.assign', 'rule.status')
+      ORDER BY id DESC LIMIT 100`
+  ).all(req.company.id);
+  res.json(rows.map((r) => ({
+    id: r.id, userName: r.user_name, action: r.action,
+    details: r.details, createdAt: r.created_at,
+  })));
+});
+
 // быстрый ввод: текст письма или пропущенного звонка → черновик заявки
 function parseQuickText(text) {
   const t = String(text || '').trim();
@@ -1533,6 +1872,7 @@ function scanStale() {
       notify(lead.company_id, t, lead.id,
         `Заявка «${lead.title}» без движения ${staleDays} дн. — проверьте статус`);
     }
+    runAutomationRules(lead.company_id, 'lead.stale', lead);
   }
 }
 setInterval(scanStale, 60 * 60 * 1000);

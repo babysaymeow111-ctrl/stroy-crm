@@ -103,8 +103,8 @@ function DirectorStats() {
         <div className="stats-body">
           <div className="stats-subtitle">По менеджерам</div>
           {stats.managerLoad.length === 0 && <div className="stats-note">Заявок нет.</div>}
-          {stats.managerLoad.map((m) => (
-            <div className="funnel-row" key={m.name}>
+          {stats.managerLoad.map((m, i) => (
+            <div className="funnel-row" key={`${m.name}-${i}`}>
               <span className="funnel-label">{m.name}</span>
               <span className="funnel-num">{m.n}</span>
             </div>

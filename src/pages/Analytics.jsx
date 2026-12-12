@@ -10,9 +10,16 @@ const monthLabel = (key) => {
   return names[Number(m) - 1] + ' ' + y.slice(2);
 };
 
-// BI-аналитика для директора (роадмап 2.0, батч 5)
+const RISK_LABELS = {
+  ok: { label: 'В графике', cls: 'bi-risk-ok' },
+  overdue: { label: 'Просрочен прогноз', cls: 'bi-risk-over' },
+  deadline_risk: { label: 'Риск дедлайна', cls: 'bi-risk-warn' },
+};
+
+// BI-аналитика для директора (роадмап 2.0, батч 5–6)
 export default function Analytics() {
   const [data, setData] = useState(null);
+  const [forecast, setForecast] = useState(null);
   const [error, setError] = useState('');
   const [drill, setDrill] = useState(null); // {status,label,rows}
   const [drillError, setDrillError] = useState('');
@@ -20,6 +27,7 @@ export default function Analytics() {
 
   const load = useCallback(() => {
     api('/bi/overview').then(setData).catch((e) => setError(e.message));
+    api('/bi/forecast').then(setForecast).catch(() => setForecast(null));
   }, []);
 
   useEffect(() => {
@@ -198,6 +206,50 @@ export default function Analytics() {
             ))}
           </tbody>
         </table>
+      </section>
+
+      <section className="panel bi-section">
+        <h2>Прогноз сроков</h2>
+        <p className="settings-hint">
+          {forecast && forecast.avgCycleDays
+            ? `Средний цикл выигранных заявок: ${forecast.avgCycleDays} дн. Прогноз даты завершения — creation + средний цикл.`
+            : 'Пока нет выигранных заявок — базой для прогноза служит средний цикл.'}
+        </p>
+        {forecast && forecast.rows && forecast.rows.length === 0 && (
+          <p className="settings-hint">Активных заявок нет.</p>
+        )}
+        {forecast && forecast.rows && forecast.rows.length > 0 && (
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Заявка</th>
+                <th>Статус</th>
+                <th>Дедлайн</th>
+                <th>Прогноз завершения</th>
+                <th>Риск</th>
+              </tr>
+            </thead>
+            <tbody>
+              {forecast.rows.map((r) => {
+                const rk = RISK_LABELS[r.risk] || RISK_LABELS.ok;
+                return (
+                  <tr key={r.id}>
+                    <td>
+                      <div className="td-strong">{r.title}</div>
+                      {r.client && <div className="td-small">{r.client}</div>}
+                    </td>
+                    <td className="td-muted">{r.status}</td>
+                    <td className="td-muted">{r.deadline ? r.deadline.slice(0, 10) : '—'}</td>
+                    <td>{r.forecastDate || '—'}</td>
+                    <td>
+                      <span className={'bi-risk ' + rk.cls}>{rk.label}</span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
       </section>
 
       <section className="panel bi-section">

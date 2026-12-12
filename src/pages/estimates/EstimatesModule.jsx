@@ -6,6 +6,7 @@ import {
   patchEstimate,
   deleteEstimate,
 } from '../../api/modulesApi.js';
+import { api } from '../../api/client.js';
 import Icon from '../../components/Icon.jsx';
 
 const STATUS_LABELS = {
@@ -113,6 +114,21 @@ export default function EstimatesModule() {
     }
   };
 
+  // план закупок: каждая позиция сметы → заявка в закупки (батч 6)
+  const [planBusy, setPlanBusy] = useState('');
+  const makePurchasePlan = async (est) => {
+    if (!confirm(`Создать заявки на закупку по каждой позиции сметы «${est.title}»?`)) return;
+    setPlanBusy(est.id);
+    try {
+      const r = await api(`/estimates/${est.id}/purchase-plan`, { method: 'POST' });
+      alert(`Создано заявок на закупку: ${r.created}`);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setPlanBusy('');
+    }
+  };
+
   return (
     <>
       <div className="page-header">
@@ -178,6 +194,14 @@ export default function EstimatesModule() {
                   </td>
                   <td className="td-muted">{fmtDate(est.createdAt)}</td>
                   <td className="td-actions">
+                    <button
+                      className="icon-btn"
+                      title={planBusy === est.id ? 'Создаю план…' : 'План закупок по смете'}
+                      disabled={planBusy === est.id}
+                      onClick={() => makePurchasePlan(est)}
+                    >
+                      <Icon name="purchases" />
+                    </button>
                     <button
                       className="icon-btn"
                       title="Открыть и изменить"

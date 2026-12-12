@@ -1523,6 +1523,45 @@ app.get('/api/bi/drill', auth, (req, res) => {
   })));
 });
 
+// прогноз сроков: средний цикл выигранных заявок + риск по дедлайну (батч 6)
+app.get('/api/bi/forecast', auth, (req, res) => {
+  if (req.user.role !== 'director') return res.status(403).json({ error: 'Прогноз доступен директору' });
+  const cid = req.user.company_id;
+
+  const avg = db.prepare(
+    `SELECT AVG(julianday(updated_at) - julianday(created_at)) AS days
+     FROM leads WHERE company_id = ? AND status = 'done'`
+  ).get(cid);
+  const avgDays = avg && avg.days != null ? Math.max(1, Math.round(avg.days)) : null;
+
+  const rows = db.prepare(
+    `SELECT id, title, client, owner, status, created_at, deadline
+     FROM leads WHERE company_id = ? AND status NOT IN ('done', 'lost')
+     ORDER BY created_at`
+  ).all(cid);
+
+  const today = new Date().toISOString().slice(0, 10);
+  const rows2 = rows.map((r) => {
+    let forecast = null;
+    if (avgDays != null) {
+      const d = new Date(new Date(r.created_at).getTime() + avgDays * 86400000);
+      forecast = d.toISOString().slice(0, 10);
+    }
+    let risk = 'ok';
+    if (forecast) {
+      if (r.deadline && forecast > String(r.deadline).slice(0, 10)) risk = 'deadline_risk';
+      else if (forecast < today) risk = 'overdue';
+    }
+    return {
+      id: r.id, title: r.title, client: r.client, owner: r.owner,
+      status: r.status, createdAt: r.created_at, deadline: r.deadline || null,
+      forecastDate: forecast, risk,
+    };
+  });
+
+  res.json({ avgCycleDays: avgDays, basedOnDone: rows.length, rows: rows2 });
+});
+
 // отчёт директору за месяц в .docx
 app.post('/api/bi/report', auth, (req, res) => {
   if (req.user.role !== 'director') return res.status(403).json({ error: 'Отчёт доступен директору' });
@@ -1694,6 +1733,40 @@ app.patch('/api/estimates/:id', auth, (req, res) => {
   }
   const updated = db.prepare(`${ESTIMATE_SELECT} WHERE e.id = ?`).get(e.id);
   res.json(publicEstimate(updated));
+});
+
+// план закупок по смете: каждая позиция → заявка на закупку (роадмап 2.0, батч 6)
+app.post('/api/estimates/:id/purchase-plan', auth, (req, res) => {
+  if (!canEstimates(req.user) && !canPurchases(req.user)) {
+    return res.status(403).json({ error: 'План закупок доступен сметчикам и снабжению' });
+  }
+  const e = db
+    .prepare('SELECT * FROM estimates WHERE id = ? AND company_id = ?')
+    .get(req.params.id, req.user.company_id);
+  if (!e) return res.status(404).json({ error: 'Смета не найдена' });
+  const items = db
+    .prepare('SELECT * FROM estimate_items WHERE estimate_id = ? ORDER BY sort, id')
+    .all(e.id);
+  if (!items.length) return res.status(400).json({ error: 'В смете нет позиций' });
+
+  const now = new Date().toISOString();
+  const created = [];
+  const ins = db.prepare(
+    `INSERT INTO purchases (id, company_id, title, supplier, qty, needed_date, status, object, comment, amount, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, '', ?, ?, 'needed', ?, ?, ?, ?, ?, ?)`
+  );
+  for (const it of items) {
+    const id = crypto.randomUUID();
+    ins.run(
+      id, e.company_id, it.name, `${it.qty} ${it.unit}`.trim(), '',
+      e.object || '', `План закупок по смете «${e.title}»`,
+      Math.round((it.qty || 0) * (it.price || 0) * 100) / 100,
+      req.user.name, now, now
+    );
+    created.push(id);
+  }
+  audit(req.user.company_id, req.user.name, e.lead_id, 'estimate.purchase_plan', `«${e.title}»: ${created.length} поз.`);
+  res.json({ ok: true, created: created.length });
 });
 
 app.delete('/api/estimates/:id', auth, (req, res) => {

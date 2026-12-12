@@ -253,7 +253,10 @@ export default function Settings() {
               >
                 <div className="tariff-title">{t.title}</div>
                 <div className="tariff-price">{t.price} ₽/мес</div>
-                <div className="tariff-desc">{t.desc}</div>
+                <div className="tariff-desc">
+                  {t.desc} ·{' '}
+                  {t.storageMb >= 1024 ? `${t.storageMb / 1024} ГБ` : `${t.storageMb} МБ`} хранилища
+                </div>
                 {t.id !== data.tariff && (
                   <button
                     className="btn-primary"
@@ -266,6 +269,27 @@ export default function Settings() {
               </div>
             ))}
           </div>
+          {data.usage && (
+            <div className="tariff-usage">
+              <h4 className="settings-subtitle">Использование</h4>
+              <div className="usage-row">
+                <span>
+                  Сотрудники: <b>{data.usage.users}</b> из {data.usage.usersLimit}
+                </span>
+                <span>
+                  Хранилище: <b>{data.usage.storageUsedMb} МБ</b> из{' '}
+                  {data.usage.storageLimitMb >= 1024
+                    ? `${data.usage.storageLimitMb / 1024} ГБ`
+                    : `${data.usage.storageLimitMb} МБ`}
+                </span>
+              </div>
+              <p className="settings-hint">
+                Тариф {data.usage.tariffPrice} ₽/мес
+                {data.usage.modulesPrice > 0 && ` + модули ${data.usage.modulesPrice} ₽/мес`}
+                {' '}&rarr; итого <b>{data.usage.monthlyTotal} ₽/мес</b>
+              </p>
+            </div>
+          )}
           {data.invoices.length > 0 && (
             <>
               <h4 className="settings-subtitle">Счета</h4>

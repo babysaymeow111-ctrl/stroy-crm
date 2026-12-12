@@ -192,12 +192,27 @@ export default function Register({ onBack }) {
                     onChange={() => toggle(m.id)}
                   />
                   <span>
-                    <span className="check-title">{m.title}</span>
+                    <span className="check-title">
+                      {m.title}
+                      {m.price ? <span className="check-price"> + {m.price} ₽/мес</span> : null}
+                    </span>
                     <span className="check-desc">{m.description}</span>
                   </span>
                 </label>
               ))}
             </div>
+
+            <p className="reg-note">
+              Тариф «Старт» (990 ₽/мес, 5 сотрудников, 1 ГБ) включён.
+              {' '}Итого за модули:{' '}
+              <b>
+                {selectable
+                  .filter((m) => selected.has(m.id))
+                  .reduce((s, m) => s + (m.price || 0), 0)}{' '}
+                ₽/мес
+              </b>
+              .
+            </p>
 
             {error && <div className="login-error">{error}</div>}
 

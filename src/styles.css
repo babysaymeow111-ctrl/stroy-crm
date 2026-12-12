@@ -1735,6 +1735,26 @@ tbody tr:hover {
   font-size: 14px;
 }
 
+.check-price {
+  color: var(--accent-olive);
+  font-weight: 600;
+  font-size: 12.5px;
+  margin-left: 6px;
+}
+
+.tariff-usage {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.usage-row {
+  display: flex;
+  gap: 24px;
+  font-size: 13.5px;
+  margin-bottom: 6px;
+}
+
 .check-desc {
   display: block;
   color: var(--ink-muted);

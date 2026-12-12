@@ -290,6 +290,15 @@ app.post('/api/employees', auth, (req, res) => {
   ).get(req.user.company_id, String(username).toLowerCase());
   if (exists) return res.status(409).json({ error: 'Такой логин уже занят' });
 
+  // лимит пользователей по тарифу (батч 7)
+  const tar = tariffOf(req.company);
+  const userCount = db.prepare('SELECT COUNT(*) AS n FROM users WHERE company_id = ?').get(req.user.company_id).n;
+  if (userCount >= tar.userLimit) {
+    return res.status(400).json({
+      error: `Достигнут лимит тарифа «${tar.title}»: ${tar.userLimit} сотрудников. Смените тариф в настройках.`,
+    });
+  }
+
   const id = crypto.randomUUID();
   db.prepare(
     `INSERT INTO users (id, company_id, name, username, password_hash, role, must_change_password, created_at)
@@ -466,6 +475,15 @@ app.post('/api/leads/:id/documents', auth, (req, res) => {
   if (!ext) return res.status(400).json({ error: 'Допустимые форматы: PDF, Excel, Word' });
   if (size > DOC_MAX_SIZE) return res.status(400).json({ error: 'Файл больше 2 МБ' });
 
+  // квота хранилища по тарифу (батч 7)
+  const tar = tariffOf(req.company);
+  const used = storageUsedBytes(req.user.company_id);
+  if (used + (size || 0) > tar.storageMb * 1024 * 1024) {
+    return res.status(400).json({
+      error: `Хранилище заполнено: лимит тарифа «${tar.title}» — ${tar.storageMb >= 1024 ? `${tar.storageMb / 1024} ГБ` : `${tar.storageMb} МБ`}. Смените тариф в настройках.`,
+    });
+  }
+
   const id = crypto.randomUUID();
   const base64 = String(dataUrl).includes(',') ? String(dataUrl).split(',')[1] : dataUrl;
   const storedPath = join(UPLOADS_DIR, `${id}${ext}`);
@@ -493,6 +511,13 @@ function storeDocument(lead, user, filePath) {
   }
   const size = statSync(filePath).size;
   if (size > DOC_MAX_SIZE) throw { status: 400, message: 'Файл больше 2 МБ' };
+
+  // квота хранилища по тарифу (батч 7)
+  const tar = tariffOf(db.prepare('SELECT tariff FROM companies WHERE id = ?').get(user.company_id) || {});
+  const used = storageUsedBytes(user.company_id);
+  if (used + size > tar.storageMb * 1024 * 1024) {
+    throw { status: 400, message: `Хранилище заполнено: лимит тарифа «${tar.title}». Смените тариф в настройках.` };
+  }
 
   const name = basename(filePath);
   const id = crypto.randomUUID();
@@ -630,6 +655,14 @@ app.post('/api/leads/:id/photos', auth, (req, res) => {
   const base64 = String(dataUrl).includes(',') ? String(dataUrl).split(',')[1] : dataUrl;
   const buf = Buffer.from(base64, 'base64');
   if (buf.length > PHOTO_MAX_SIZE) return res.status(400).json({ error: 'Фото больше 5 МБ' });
+
+  // квота хранилища по тарифу (батч 7)
+  const tar = tariffOf(req.company);
+  if (storageUsedBytes(req.user.company_id) + buf.length > tar.storageMb * 1024 * 1024) {
+    return res.status(400).json({
+      error: `Хранилище заполнено: лимит тарифа «${tar.title}». Смените тариф в настройках.`,
+    });
+  }
 
   const id = crypto.randomUUID();
   const storedPath = join(UPLOADS_DIR, `${id}${ext}`);
@@ -2033,9 +2066,45 @@ app.patch('/api/v1/leads/:id', apiKeyAuth, (req, res) => {
 // ---------- тарифы, биллинг, интеграции, API-настройки (этап 3) ----------
 
 const TARIFS = {
-  starter: { title: 'Старт', price: 990, desc: 'До 5 сотрудников, продажи и документы' },
-  business: { title: 'Бизнес', price: 2490, desc: 'До 20 сотрудников, все отделы и отчёты' },
-  enterprise: { title: 'Антерпрайз', price: 5900, desc: 'Без ограничений, API и вебхуки' },
+  starter: { title: 'Старт', price: 990, userLimit: 5, storageMb: 1024, desc: 'До 5 сотрудников, продажи и документы' },
+  business: { title: 'Бизнес', price: 2490, userLimit: 20, storageMb: 10240, desc: 'До 20 сотрудников, все отделы и отчёты' },
+  enterprise: { title: 'Антерпрайз', price: 5900, userLimit: 999, storageMb: 102400, desc: 'Без ограничений, API и вебхуки' },
+};
+
+// цена подключённого модуля, ₽/мес (модульный прайс, роадмап 2.0 батч 7)
+const MODULE_PRICES = {
+  accounting: 300,
+  sales: 500,
+  legal: 300,
+  construction: 500,
+  estimates: 300,
+  purchases: 300,
+  objects: 300,
+  quality: 200,
+};
+
+// занятое место в хранилище компании, байты (батч 7)
+const storageUsedBytes = (companyId) => {
+  let sum = 0;
+  try {
+    for (const r of db.prepare('SELECT stored_path FROM documents WHERE company_id = ?').all(companyId)) {
+      try { sum += statSync(r.stored_path).size; } catch { /* файл удалён */ }
+    }
+    for (const r of db.prepare('SELECT stored_path FROM photo_reports WHERE company_id = ?').all(companyId)) {
+      try { sum += statSync(r.stored_path).size; } catch { /* файл удалён */ }
+    }
+  } catch { /* нет таблицы */ }
+  return sum;
+};
+
+const tariffOf = (c) => TARIFS[c?.tariff || 'starter'] || TARIFS.starter;
+
+const monthlyTotalOf = (c) => {
+  const tar = tariffOf(c);
+  let mods = [];
+  try { mods = JSON.parse(c.modules || '[]'); } catch { mods = []; }
+  const modSum = mods.reduce((s, id) => s + (MODULE_PRICES[id] || 0), 0);
+  return { tar, modSum, total: tar.price + modSum };
 };
 
 const publicCompanyBilling = (c) => ({
@@ -2065,10 +2134,24 @@ app.get('/api/settings', auth, (req, res) => {
   try {
     invoices = db.prepare('SELECT * FROM invoices WHERE company_id = ? ORDER BY created_at DESC LIMIT 12').all(req.company.id);
   } catch { /* нет таблицы */ }
+  // использование тарифа и модульный прайс (батч 7)
+  const { tar, modSum, total } = monthlyTotalOf(req.company);
+  const userCount = db.prepare('SELECT COUNT(*) AS n FROM users WHERE company_id = ?').get(req.company.id).n;
+  const usedBytes = storageUsedBytes(req.company.id);
   res.json({
     ...publicCompanyBilling(req.company),
     apiToken: getApiToken(req.company.id),
     tariffs: Object.entries(TARIFS).map(([id, t]) => ({ id, ...t })),
+    usage: {
+      users: userCount,
+      usersLimit: tar.userLimit,
+      storageUsedMb: Math.round((usedBytes / 1048576) * 10) / 10,
+      storageLimitMb: tar.storageMb,
+      tariffPrice: tar.price,
+      modulesPrice: modSum,
+      monthlyTotal: total,
+    },
+    modulePrices: Object.entries(MODULE_PRICES).map(([id, price]) => ({ id, price })),
     webhooks: webhooks.map((w) => ({ id: w.id, url: w.url, events: w.events, active: !!w.is_active })),
     invoices: invoices.map((i) => ({ id: i.id, period: i.period, tariff: i.tariff, amount: i.amount, status: i.status, createdAt: i.created_at })),
     automation: getAutomation(req.company),

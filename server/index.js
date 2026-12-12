@@ -1388,6 +1388,192 @@ app.get('/api/stats', auth, (req, res) => {
   });
 });
 
+// ---------- BI-аналитика (роадмап 2.0, батч 5) ----------
+
+// этапы воронки в порядке движения заявки
+const BI_FUNNEL = [
+  ['new', 'Новые'],
+  ['work', 'В работе'],
+  ['quote', 'Смета отправлена'],
+  ['contract', 'Договор отправлен'],
+  ['legal', 'У юриста'],
+  ['accounting', 'У бухгалтера'],
+  ['construction', 'Строительство'],
+  ['done', 'Выиграны'],
+];
+
+const fmtRub = (n) => Math.round(Number(n) || 0).toLocaleString('ru-RU') + ' ₽';
+
+// выручка: утверждённые сметы в разрезе заявок и объектов
+const revenueByLead = () => {
+  const rows = db.prepare(
+    `SELECT lead_id, SUM((SELECT COALESCE(SUM(qty * price), 0) FROM estimate_items WHERE estimate_id = e.id)) AS total
+     FROM estimates e WHERE status = 'approved' AND lead_id IS NOT NULL GROUP BY lead_id`
+  ).all();
+  return new Map(rows.map((r) => [r.lead_id, r.total || 0]));
+};
+
+const revenueByObject = (cid) => {
+  const rows = db.prepare(
+    `SELECT COALESCE(NULLIF(e.object, ''), l.object, 'Без объекта') AS obj,
+            SUM((SELECT COALESCE(SUM(qty * price), 0) FROM estimate_items WHERE estimate_id = e.id)) AS total
+     FROM estimates e LEFT JOIN leads l ON l.id = e.lead_id
+     WHERE e.company_id = ? AND e.status = 'approved'
+     GROUP BY obj`
+  ).all(cid);
+  return new Map(rows.map((r) => [r.obj, r.total || 0]));
+};
+
+const expensesByObject = (cid) => {
+  const rows = db.prepare(
+    `SELECT COALESCE(NULLIF(object, ''), 'Без объекта') AS obj, SUM(amount) AS total
+     FROM purchases WHERE company_id = ? GROUP BY obj`
+  ).all(cid);
+  return new Map(rows.map((r) => [r.obj, r.total || 0]));
+};
+
+app.get('/api/bi/overview', auth, (req, res) => {
+  if (req.user.role !== 'director') return res.status(403).json({ error: 'Аналитика доступна директору' });
+  const cid = req.user.company_id;
+
+  const counts = Object.fromEntries(
+    db.prepare('SELECT status, COUNT(*) AS n FROM leads WHERE company_id = ? GROUP BY status')
+      .all(cid).map((r) => [r.status, r.n])
+  );
+
+  // воронка: заявки, дошедшие до этапа или дальше (lost исключены)
+  const lost = counts.lost || 0;
+  let cum = 0;
+  const funnel = BI_FUNNEL.map(([id, label], i) => {
+    // число заявок на этапе i и далее (по порядку)
+    let reached = 0;
+    for (let k = i; k < BI_FUNNEL.length; k++) reached += counts[BI_FUNNEL[k][0]] || 0;
+    cum = reached;
+    return { id, label, count: reached };
+  });
+  for (let i = 0; i < funnel.length; i++) {
+    funnel[i].conversion = i === 0 ? null : funnel[i - 1].count ? Math.round((funnel[i].count / funnel[i - 1].count) * 100) : null;
+  }
+
+  // P&L по объектам: выручка (утверждённые сметы) минус закупки
+  const rev = revenueByObject(cid);
+  const exp = expensesByObject(cid);
+  const objects = new Set([...rev.keys(), ...exp.keys()]);
+  const pnl = [...objects].map((obj) => {
+    const revenue = rev.get(obj) || 0;
+    const expenses = exp.get(obj) || 0;
+    return { object: obj, revenue, expenses, profit: revenue - expenses };
+  }).sort((a, b) => b.profit - a.profit);
+
+  // менеджеры: заявки, выигранные, выручка
+  const mgrRows = db.prepare(
+    `SELECT u.name, COUNT(l.id) AS total,
+            SUM(CASE WHEN l.status = 'done' THEN 1 ELSE 0 END) AS done,
+            COALESCE(SUM((SELECT COALESCE(SUM(i.qty * i.price), 0) FROM estimates e2
+                          JOIN estimate_items i ON i.estimate_id = e2.id
+                          WHERE e2.lead_id = l.id AND e2.status = 'approved')), 0) AS revenue
+     FROM users u LEFT JOIN leads l ON l.company_id = u.company_id AND l.owner = u.username
+     WHERE u.company_id = ? AND u.role = 'sales'
+     GROUP BY u.username ORDER BY revenue DESC`
+  ).all(cid);
+
+  // динамика за 6 месяцев
+  const months = [];
+  const nowD = new Date();
+  for (let m = 5; m >= 0; m--) {
+    const d = new Date(nowD.getFullYear(), nowD.getMonth() - m, 1);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const created = db.prepare(
+      "SELECT COUNT(*) AS n FROM leads WHERE company_id = ? AND substr(created_at, 1, 7) = ?"
+    ).get(cid, key).n;
+    const doneN = db.prepare(
+      "SELECT COUNT(*) AS n FROM leads WHERE company_id = ? AND status = 'done' AND substr(updated_at, 1, 7) = ?"
+    ).get(cid, key).n;
+    months.push({ month: key, created, done: doneN });
+  }
+
+  res.json({
+    funnel,
+    lost,
+    total: Object.values(counts).reduce((s, n) => s + n, 0),
+    pnl,
+    managers: mgrRows.map((r) => ({ name: r.name, total: r.total || 0, done: r.done || 0, revenue: r.revenue || 0 })),
+    months,
+    revenueFmt: true,
+  });
+});
+
+// drill-down: заявки этапа воронки с суммами
+app.get('/api/bi/drill', auth, (req, res) => {
+  if (req.user.role !== 'director') return res.status(403).json({ error: 'Аналитика доступна директору' });
+  const status = String(req.query.status || '');
+  if (!BI_FUNNEL.some(([id]) => id === status) && status !== 'lost') {
+    return res.status(400).json({ error: 'Неизвестный этап' });
+  }
+  const rev = revenueByLead();
+  const rows = db.prepare(
+    `SELECT l.id, l.title, l.client, l.object, l.owner, u.name AS ownerName, l.status, l.created_at
+     FROM leads l LEFT JOIN users u ON u.company_id = l.company_id AND u.username = l.owner
+     WHERE l.company_id = ? AND l.status = ? ORDER BY l.created_at DESC LIMIT 200`
+  ).all(req.user.company_id, status);
+  res.json(rows.map((r) => ({
+    id: r.id, title: r.title, client: r.client, object: r.object,
+    ownerName: r.ownerName || r.owner, amount: rev.get(r.id) || 0,
+    createdAt: r.created_at,
+  })));
+});
+
+// отчёт директору за месяц в .docx
+app.post('/api/bi/report', auth, (req, res) => {
+  if (req.user.role !== 'director') return res.status(403).json({ error: 'Отчёт доступен директору' });
+  const cid = req.user.company_id;
+  const month = /^\d{4}-\d{2}$/.test(String(req.body?.month || ''))
+    ? req.body.month
+    : new Date().toISOString().slice(0, 7);
+  const company = req.company || db.prepare('SELECT name FROM companies WHERE id = ?').get(cid);
+
+  const created = db.prepare(
+    "SELECT COUNT(*) AS n FROM leads WHERE company_id = ? AND substr(created_at, 1, 7) = ?"
+  ).get(cid, month).n;
+  const doneN = db.prepare(
+    "SELECT COUNT(*) AS n FROM leads WHERE company_id = ? AND status = 'done' AND substr(updated_at, 1, 7) = ?"
+  ).get(cid, month).n;
+  const lostN = db.prepare(
+    "SELECT COUNT(*) AS n FROM leads WHERE company_id = ? AND status = 'lost' AND substr(updated_at, 1, 7) = ?"
+  ).get(cid, month).n;
+  const revRow = db.prepare(
+    `SELECT COALESCE(SUM((SELECT COALESCE(SUM(qty*price),0) FROM estimate_items WHERE estimate_id = e.id)), 0) AS total
+     FROM estimates e WHERE e.company_id = ? AND e.status = 'approved' AND substr(e.updated_at, 1, 7) = ?`
+  ).get(cid, month);
+  const expRow = db.prepare(
+    'SELECT COALESCE(SUM(amount), 0) AS total FROM purchases WHERE company_id = ? AND substr(updated_at, 1, 7) = ?'
+  ).get(cid, month);
+  const topMgr = db.prepare(
+    `SELECT u.name, COUNT(l.id) AS n
+     FROM users u JOIN leads l ON l.company_id = u.company_id AND l.owner = u.username
+     WHERE u.company_id = ? AND u.role = 'sales' AND l.status = 'done'
+       AND substr(l.updated_at, 1, 7) = ?
+     GROUP BY u.username ORDER BY n DESC LIMIT 3`
+  ).all(cid, month);
+
+  const mLabel = month.split('-').reverse().join('.');
+  const lines = [
+    `Отчёт директору «${company?.name || 'Компания'}» за ${mLabel}`,
+    `Новых заявок: ${created}. Выиграно в этом месяце: ${doneN}. Проиграно: ${lostN}.`,
+    `Выручка (утверждённые сметы за месяц): ${fmtRub(revRow?.total)}. Закупки за месяц: ${fmtRub(expRow?.total)}.`,
+    `Прибыль месяца: ${fmtRub((revRow?.total || 0) - (expRow?.total || 0))}.`,
+    topMgr.length
+      ? `Лучшие менеджеры месяца: ${topMgr.map((t) => `${t.name} (${t.n} выигранных)`).join(', ')}.`
+      : 'В этом месяце выигранных заявок нет — менеджеры не показывают результат.',
+    'Отчёт сформирован СтройCRM автоматически.',
+  ];
+  const buf = makeDocx(lines);
+  audit(cid, req.user.name, null, 'bi.report', `отчёт за ${month}`);
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''report-${month}.docx`);
+  res.end(buf);
+});
+
 // ---------- сметы и калькуляции (бухгалтерия + директор) ----------
 // сметами пользуются бухгалтерия, директор, продавцы и снабжение
 const canEstimates = (user) =>
@@ -1529,6 +1715,7 @@ const PURCHASE_FORBIDDEN = 'Закупки ведут строители или 
 const publicPurchase = (p) => ({
   id: p.id, title: p.title, supplier: p.supplier, qty: p.qty,
   neededDate: p.needed_date, status: p.status, object: p.object,
+  amount: p.amount || 0,
   comment: p.comment, createdBy: p.created_by,
   createdAt: p.created_at, updatedAt: p.updated_at,
 });
@@ -1551,6 +1738,9 @@ app.post('/api/purchases', auth, (req, res) => {
     `INSERT INTO purchases (id, company_id, title, supplier, qty, needed_date, status, object, comment, created_by, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, 'needed', ?, ?, ?, ?, ?)`
   ).run(id, req.user.company_id, String(b.title).trim(), b.supplier || '', b.qty || '', b.neededDate || '', b.object || '', b.comment || '', req.user.name, now, now);
+  if (b.amount !== undefined && Number.isFinite(Number(b.amount)) && Number(b.amount) > 0) {
+    db.prepare('UPDATE purchases SET amount = ? WHERE id = ?').run(Number(b.amount), id);
+  }
   audit(req.user.company_id, req.user.name, null, 'purchase.created', String(b.title).trim());
   const p = db.prepare('SELECT * FROM purchases WHERE id = ?').get(id);
   res.json(publicPurchase(p));
@@ -1570,6 +1760,9 @@ app.patch('/api/purchases/:id', auth, (req, res) => {
   if (b.qty !== undefined) { sets.push('qty = ?'); vals.push(b.qty || ''); }
   if (b.neededDate !== undefined) { sets.push('needed_date = ?'); vals.push(b.neededDate || ''); }
   if (b.object !== undefined) { sets.push('object = ?'); vals.push(b.object || ''); }
+  if (b.amount !== undefined && Number.isFinite(Number(b.amount)) && Number(b.amount) >= 0) {
+    sets.push('amount = ?'); vals.push(Number(b.amount));
+  }
   if (b.comment !== undefined) { sets.push('comment = ?'); vals.push(b.comment || ''); }
   if (b.status !== undefined && ['needed', 'ordered', 'delivered'].includes(b.status)) {
     sets.push('status = ?');

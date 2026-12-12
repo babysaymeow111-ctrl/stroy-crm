@@ -23,6 +23,7 @@ import ObjectsModule from './pages/objects/ObjectsModule.jsx';
 import Settings from './pages/Settings.jsx';
 import Automation from './pages/Automation.jsx';
 import PortalPage from './pages/PortalPage.jsx';
+import Analytics from './pages/Analytics.jsx';
 
 const NEW_MODULES = {
   estimates: EstimatesModule,
@@ -91,6 +92,7 @@ function pageTitle(pathname) {
   if (id === 'employees') return 'Сотрудники';
   if (id === 'settings') return 'Настройки';
   if (id === 'automation') return 'Автоматизация';
+  if (id === 'analytics') return 'Аналитика';
   if (DEPARTMENTS[id]) return DEPARTMENTS[id].title;
   const mod = modules.find((m) => m.id === id);
   return mod ? mod.title : 'СтройCRM';
@@ -228,6 +230,19 @@ function Shell() {
               {isDirector && (
                 <li>
                   <NavLink
+                    to="/module/analytics"
+                    className={({ isActive }) =>
+                      'nav-item' + (isActive ? ' active' : '')
+                    }
+                  >
+                    <Icon name="file" />
+                    Аналитика
+                  </NavLink>
+                </li>
+              )}
+              {isDirector && (
+                <li>
+                  <NavLink
                     to="/module/settings"
                     className={({ isActive }) =>
                       'nav-item' + (isActive ? ' active' : '')
@@ -299,6 +314,10 @@ function Shell() {
             <Route
               path="/module/automation"
               element={<Automation />}
+            />
+            <Route
+              path="/module/analytics"
+              element={user.role === 'director' ? <Analytics /> : <NoAccess />}
             />
             <Route path="/module/:moduleId" element={<ModuleRouter />} />
             <Route path="*" element={<NotFound />} />

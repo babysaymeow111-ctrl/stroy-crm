@@ -317,6 +317,15 @@ db.exec(`
   }
 }
 
+// миграция: сумма закупки для P&L (роадмап 2.0, батч 5)
+{
+  const cols = db.prepare(`PRAGMA table_info(purchases)`).all();
+  if (!cols.some((c) => c.name === 'amount')) {
+    db.exec(`ALTER TABLE purchases ADD COLUMN amount REAL NOT NULL DEFAULT 0`);
+    console.log('[db] migration: purchases.amount');
+  }
+}
+
 export { UPLOADS_DIR };
 
 // ---------- сид демо-данных (первый запуск) ----------

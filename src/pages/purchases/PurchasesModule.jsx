@@ -32,6 +32,7 @@ export default function PurchasesModule() {
     qty: '',
     neededDate: '',
     object: '',
+    amount: '',
     comment: '',
   });
 
@@ -56,7 +57,7 @@ export default function PurchasesModule() {
     try {
       await createPurchase(form);
       setShowForm(false);
-      setForm({ title: '', supplier: '', qty: '', neededDate: '', object: '', comment: '' });
+      setForm({ title: '', supplier: '', qty: '', neededDate: '', object: '', amount: '', comment: '' });
       await reload();
     } catch (e) {
       setError(e.message);
@@ -128,7 +129,10 @@ export default function PurchasesModule() {
                   <div className="td-small">Заявил: {p.createdBy}</div>
                 </td>
                 <td className="td-muted">{p.supplier || '—'}</td>
-                <td className="td-muted">{p.qty || '—'}</td>
+                <td className="td-muted">
+                  {p.qty || '—'}
+                  {p.amount ? <div className="td-small">{Math.round(p.amount).toLocaleString('ru-RU')} ₽</div> : null}
+                </td>
                 <td className="td-muted">{fmtDate(p.neededDate)}</td>
                 <td>
                   <select
@@ -206,6 +210,16 @@ export default function PurchasesModule() {
                 <input
                   value={form.object}
                   onChange={(e) => setField('object', e.target.value)}
+                />
+              </label>
+              <label className="field">
+                <span>Сумма, ₽</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={form.amount}
+                  onChange={(e) => setField('amount', e.target.value)}
+                  placeholder="Для расчёта прибыли по объектам"
                 />
               </label>
               <label className="field">

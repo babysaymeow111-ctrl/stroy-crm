@@ -890,6 +890,157 @@ a {
   border-color: #587950;
 }
 
+/* BI-аналитика (роадмап 2.0, батч 5) */
+.bi-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.bi-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.bi-section h2 {
+  margin: 0 0 6px;
+  font-size: 17px;
+}
+
+.bi-funnel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.bi-funnel-row {
+  display: grid;
+  grid-template-columns: 150px 1fr 48px 52px;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: none;
+  padding: 4px 6px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.bi-funnel-row:hover {
+  background: #f2f4ef;
+}
+
+.bi-funnel-label {
+  color: var(--ink);
+}
+
+.bi-funnel-bar-wrap {
+  background: #eef0ec;
+  border-radius: 6px;
+  height: 16px;
+  overflow: hidden;
+}
+
+.bi-funnel-bar {
+  display: block;
+  height: 100%;
+  background: #587950;
+  border-radius: 6px;
+  min-width: 2px;
+}
+
+.bi-funnel-count {
+  font-weight: 600;
+  text-align: right;
+}
+
+.bi-funnel-conv {
+  color: var(--ink-secondary);
+  text-align: right;
+}
+
+.bi-drill {
+  margin-top: 12px;
+  border-top: 1px solid var(--border-hairline);
+  padding-top: 10px;
+}
+
+.bi-drill-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.bi-pos {
+  color: #3f6b3a;
+  font-weight: 600;
+}
+
+.bi-neg {
+  color: #a13d2d;
+  font-weight: 600;
+}
+
+.bi-months {
+  display: flex;
+  gap: 14px;
+  align-items: flex-end;
+  padding: 10px 4px 0;
+}
+
+.bi-month {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.bi-month-bars {
+  display: flex;
+  gap: 4px;
+  align-items: flex-end;
+  height: 110px;
+}
+
+.bi-month-bar {
+  width: 14px;
+  border-radius: 4px 4px 0 0;
+  display: block;
+}
+
+.bi-month-bar.created {
+  background: #a9bfa2;
+}
+
+.bi-month-bar.done {
+  background: #587950;
+}
+
+.bi-month-label {
+  font-size: 11px;
+  color: var(--ink-secondary);
+}
+
+.bi-legend {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  vertical-align: middle;
+}
+
+.bi-legend.created {
+  background: #a9bfa2;
+}
+
+.bi-legend.done {
+  background: #587950;
+}
+
 .card-title {
   font-size: 14px;
   font-weight: 500;

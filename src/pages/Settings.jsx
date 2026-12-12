@@ -177,6 +177,65 @@ export default function Settings() {
         </div>
       </div>
 
+      {/* ---- Автоматизация ---- */}
+      <div className="table-card" style={{ marginBottom: 20 }}>
+        <div className="table-head-bar">
+          <span className="card-title">Автоматизация</span>
+        </div>
+        <div className="settings-block">
+          <label className="integration-row">
+            <span>
+              <b>Автораспределение заявок</b>
+              <span className="settings-hint">
+                {' '}— новые заявки без ответственного назначаются наименее загруженному продавцу
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              checked={data.automation?.autoAssign !== false}
+              disabled={busy}
+              onChange={(e) =>
+                run(() =>
+                  api('/settings/automation', {
+                    method: 'PATCH',
+                    body: { autoAssign: e.target.checked },
+                  })
+                )
+              }
+            />
+          </label>
+          <div className="integration-row">
+            <span>
+              <b>«Холодные» заявки</b>
+              <span className="settings-hint">
+                {' '}— напоминать, если по заявке нет движения N дней
+              </span>
+            </span>
+            <input
+              className="input"
+              style={{ width: 90 }}
+              type="number"
+              min="1"
+              max="90"
+              value={data.automation?.staleDays ?? 7}
+              disabled={busy}
+              onChange={(e) =>
+                setData((d) => ({
+                  ...d,
+                  automation: { ...d.automation, staleDays: Number(e.target.value) },
+                }))
+              }
+              onBlur={(e) => {
+                const v = Number(e.target.value);
+                if (v > 0 && v !== data.automation?.staleDays)
+                  run(() => api('/settings/automation', { method: 'PATCH', body: { staleDays: v } }));
+              }}
+              aria-label="Дней без движения"
+            />
+          </div>
+        </div>
+      </div>
+
       {/* ---- Тарифы и биллинг ---- */}
       <div className="table-card" style={{ marginBottom: 20 }}>
         <div className="table-head-bar">

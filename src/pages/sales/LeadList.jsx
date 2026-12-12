@@ -43,16 +43,32 @@ export default function LeadList({
   onSelect,
   selectedId,
   search,
+  selectedIds,
+  onToggleSelect,
+  onToggleAll,
 }) {
   const rowClick = (e, lead) => {
     // клик по кнопкам/селектам внутри строки не выбирает заявку
-    if (e.target.closest('button, select, a')) return;
+    if (e.target.closest('button, select, a, input')) return;
     if (onSelect) onSelect(lead);
   };
   return (
     <table>
       <thead>
         <tr>
+          {onToggleAll && (
+            <th className="th-check">
+              <input
+                type="checkbox"
+                aria-label="Выбрать все заявки"
+                checked={
+                  leads.length > 0 &&
+                  leads.every((l) => selectedIds?.has(l.id))
+                }
+                onChange={() => onToggleAll(leads)}
+              />
+            </th>
+          )}
           <th>Заявка</th>
           <th>Контакт</th>
           <th>Статус</th>
@@ -63,7 +79,7 @@ export default function LeadList({
       <tbody>
         {leads.length === 0 && (
           <tr>
-            <td className="empty-cell" colSpan={5}>
+            <td className="empty-cell" colSpan={onToggleAll ? 6 : 5}>
               {search && search.trim()
                 ? `По запросу «${search.trim()}» ничего не найдено.`
                 : 'Заявок пока нет. Нажмите «Новая заявка», чтобы добавить первую.'}
@@ -86,6 +102,16 @@ export default function LeadList({
               }
               onClick={(e) => rowClick(e, lead)}
             >
+              {onToggleAll && (
+                <td className="td-check">
+                  <input
+                    type="checkbox"
+                    aria-label={`Выбрать заявку «${lead.title}»`}
+                    checked={selectedIds?.has(lead.id) || false}
+                    onChange={() => onToggleSelect(lead.id)}
+                  />
+                </td>
+              )}
               <td>
                 <div className="td-strong">{lead.title}</div>
                 {dl && (

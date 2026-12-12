@@ -431,6 +431,40 @@ a {
   box-shadow: 0 0 0 2px rgba(88, 121, 80, 0.15);
 }
 
+/* массовые операции и быстрый ввод (роадмап 2.0) */
+.bulk-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: #f2f5ef;
+  border-bottom: 1px solid var(--border-hairline);
+  font-size: 13px;
+}
+
+.th-check,
+.td-check {
+  width: 32px;
+  text-align: center;
+}
+
+.quick-textarea {
+  width: 100%;
+  border: 1px solid var(--border-hairline);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 13px;
+  background: #fff;
+  resize: vertical;
+}
+
+.quick-textarea:focus {
+  outline: none;
+  border-color: #587950;
+  box-shadow: 0 0 0 2px rgba(88, 121, 80, 0.15);
+}
+
 .card-title {
   font-size: 14px;
   font-weight: 500;

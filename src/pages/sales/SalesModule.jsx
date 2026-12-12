@@ -7,12 +7,14 @@ import {
   createLeadApi,
   patchLead,
   deleteLeadApi,
+  bulkUpdate,
 } from '../../api/leadsApi.js';
 import Icon from '../../components/Icon.jsx';
 import LeadForm from './LeadForm.jsx';
 import LeadList from './LeadList.jsx';
 import KanbanBoard from './KanbanBoard.jsx';
 import LeadPanel from '../../components/LeadPanel.jsx';
+import QuickLeadModal from './QuickLeadModal.jsx';
 import { exportExcel } from '../../utils/exportExcel.js';
 
 export default function SalesModule() {
@@ -24,6 +26,11 @@ export default function SalesModule() {
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
+  const [showQuick, setShowQuick] = useState(false);
+  const [quickDraftData, setQuickDraftData] = useState(null);
+  const [selectedIds, setSelectedIds] = useState(new Set());
+  const [bulkStatus, setBulkStatus] = useState('work');
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   // отделы меняют заявки на сервере — перечитываем, пока модуль открыт
   const reload = useCallback(() => {
@@ -130,6 +137,42 @@ export default function SalesModule() {
 
   const isDirector = user.role === 'director';
 
+  // быстрый ввод: черновик из письма/звонка → форма с подтверждением
+  const applyQuickDraft = (draft) => {
+    setShowQuick(false);
+    setQuickDraftData(draft);
+  };
+
+  // массовые операции: пакетная смена статуса выбранных заявок
+  const toggleSelect = (id) =>
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const toggleSelectAll = (list) =>
+    setSelectedIds((prev) => {
+      const all = list.length > 0 && list.every((l) => prev.has(l.id));
+      return all ? new Set() : new Set(list.map((l) => l.id));
+    });
+
+  const applyBulk = async () => {
+    if (!selectedIds.size) return;
+    setBulkBusy(true);
+    try {
+      const r = await bulkUpdate([...selectedIds], bulkStatus, true);
+      setSelectedIds(new Set());
+      await reload();
+      if (r.updated === 0) alert('Ни одна заявка не изменена (возможно, уже в этом статусе)');
+    } catch (e) {
+      alert(e.message);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   // выгрузка заявок в Excel (.xlsx)
   const exportExcelLeads = () => {
     exportExcel(`заявки-${new Date().toISOString().slice(0, 10)}.xlsx`, [
@@ -159,6 +202,14 @@ export default function SalesModule() {
           </p>
         </div>
         <div className="page-header-actions">
+          <button
+            className="btn-secondary"
+            onClick={() => setShowQuick(true)}
+            title="Создать заявку из текста письма или пропущенного звонка"
+          >
+            <Icon name="settings" />
+            Из письма/звонка
+          </button>
           <button className="btn-secondary" onClick={exportExcelLeads} title="Выгрузить в Excel">
             <Icon name="file" />
             Экспорт
@@ -220,6 +271,37 @@ export default function SalesModule() {
             )}
           </div>
 
+          {selectedIds.size > 0 && view === 'table' && (
+            <div className="bulk-bar">
+              <span>Выбрано: {selectedIds.size}</span>
+              <select
+                className="status-select"
+                value={bulkStatus}
+                onChange={(e) => setBulkStatus(e.target.value)}
+                aria-label="Новый статус"
+              >
+                {LEAD_STATUS.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                className="btn-primary"
+                onClick={applyBulk}
+                disabled={bulkBusy}
+              >
+                {bulkBusy ? 'Применяю…' : 'Применить статус'}
+              </button>
+              <button
+                className="btn-secondary"
+                onClick={() => setSelectedIds(new Set())}
+              >
+                Снять выделение
+              </button>
+            </div>
+          )}
+
           <div className={view === 'table' ? 'table-scroll' : 'kanban-scroll'}>
             {view === 'table' ? (
               <LeadList
@@ -236,6 +318,9 @@ export default function SalesModule() {
                 onOpenDocs={selectLead}
                 onSelect={selectLead}
                 selectedId={selectedId}
+                selectedIds={selectedIds}
+                onToggleSelect={toggleSelect}
+                onToggleAll={toggleSelectAll}
               />
             ) : (
               <KanbanBoard
@@ -257,8 +342,27 @@ export default function SalesModule() {
         />
       </div>
 
+      {showQuick && (
+        <QuickLeadModal
+          onSubmit={applyQuickDraft}
+          onCancel={() => setShowQuick(false)}
+        />
+      )}
+
       {showForm && (
         <LeadForm onSubmit={addLead} onCancel={() => setShowForm(false)} />
+      )}
+
+      {quickDraftData && !showForm && (
+        <LeadForm
+          initial={quickDraftData}
+          newTitle="Новая заявка — проверьте распознанные данные"
+          onSubmit={(data) => {
+            setQuickDraftData(null);
+            addLead(data);
+          }}
+          onCancel={() => setQuickDraftData(null)}
+        />
       )}
 
       {editing && (

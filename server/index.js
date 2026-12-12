@@ -336,7 +336,14 @@ app.post('/api/leads', auth, (req, res) => {
   }
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
-  const owner = req.user.role === 'director' && b.owner ? b.owner : req.user.username;
+  let owner = req.user.role === 'director' && b.owner ? b.owner : req.user.username;
+  // автораспределение (роадмап 2.0): директор создаёт заявку без ответственного —
+  // назначаем наименее загруженного продавца
+  const auto = getAutomation(req.company);
+  if (req.user.role === 'director' && auto.autoAssign !== false && !b.owner) {
+    const pick = pickLeastLoadedSales(req.company.id);
+    if (pick) owner = pick;
+  }
   db.prepare(
     `INSERT INTO leads (id, company_id, owner, title, client, phone, object, comment, status, deadline, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`
@@ -1247,7 +1254,26 @@ app.get('/api/settings', auth, (req, res) => {
     tariffs: Object.entries(TARIFS).map(([id, t]) => ({ id, ...t })),
     webhooks: webhooks.map((w) => ({ id: w.id, url: w.url, events: w.events, active: !!w.is_active })),
     invoices: invoices.map((i) => ({ id: i.id, period: i.period, tariff: i.tariff, amount: i.amount, status: i.status, createdAt: i.created_at })),
+    automation: getAutomation(req.company),
   });
+});
+
+// настройки автоматизации (роадмап 2.0): автораспределение, «холодные» заявки
+app.patch('/api/settings/automation', auth, (req, res) => {
+  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  const b = req.body || {};
+  const cur = getAutomation(req.company);
+  const next = {
+    autoAssign: b.autoAssign !== undefined ? !!b.autoAssign : cur.autoAssign,
+    staleDays:
+      b.staleDays !== undefined && Number(b.staleDays) > 0
+        ? Math.min(Number(b.staleDays), 90)
+        : cur.staleDays,
+  };
+  db.prepare('UPDATE companies SET automation = ? WHERE id = ?')
+    .run(JSON.stringify(next), req.company.id);
+  audit(req.company.id, req.user.name, null, 'settings.automation', JSON.stringify(next));
+  res.json({ automation: next });
 });
 
 app.post('/api/settings/api-token/regenerate', auth, (req, res) => {
@@ -1327,6 +1353,117 @@ if (existsSync(DIST_DIR)) {
   });
 }
 
+// ---------- автоматизация (роадмап 2.0, пункты 0–3 мес.) ----------
+
+// настройки автоматизации компании: { autoAssign, staleDays }
+function getAutomation(company) {
+  let a = {};
+  try { a = JSON.parse(company.automation || '{}'); } catch { a = {}; }
+  return {
+    autoAssign: a.autoAssign !== false,
+    staleDays: Number(a.staleDays) > 0 ? Number(a.staleDays) : 7,
+  };
+}
+
+// продавец с наименьшим числом активных заявок
+function pickLeastLoadedSales(companyId) {
+  const rows = db.prepare(
+    `SELECT u.username,
+            (SELECT COUNT(*) FROM leads l
+              WHERE l.owner = u.username AND l.company_id = ?
+                AND l.status NOT IN ('done', 'lost')) AS n
+       FROM users u
+      WHERE u.company_id = ? AND u.role = 'sales'
+      ORDER BY n ASC, u.name ASC`
+  ).all(companyId, companyId);
+  return rows.length ? rows[0].username : null;
+}
+
+// быстрый ввод: текст письма или пропущенного звонка → черновик заявки
+function parseQuickText(text) {
+  const t = String(text || '').trim();
+  const grab = (re) => {
+    const m = t.match(re);
+    return m ? m[1].trim() : '';
+  };
+  const phone = grab(/(\+7[\d\s().-]{9,17}|\d[\d\s()-.]{8,15})/);
+  const client =
+    grab(/^(?:клиент|отправитель|от)\s*[:\-]\s*(.+)$/im);
+  const object = grab(/^(?:объект|адрес)\s*[:\-]\s*(.+)$/im);
+  const title =
+    grab(/^тема\s*[:\-]\s*(.+)$/im) ||
+    t.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)[0]?.slice(0, 80) ||
+    '';
+  // если в первой строке нашли имя клиента — не дублируем его в теме
+  const cleanTitle = client && title.includes(client) ? '' : title;
+  return {
+    title: cleanTitle,
+    client,
+    phone: phone || '',
+    object,
+    comment: t.slice(0, 500),
+  };
+}
+
+app.post('/api/leads/quick', auth, (req, res) => {
+  if (!canAccess(req.user, req.company, 'sales')) {
+    return res.status(403).json({ error: 'Нет доступа к продажам' });
+  }
+  const draft = parseQuickText(req.body?.text);
+  if (!draft.title && !draft.client && !draft.phone) {
+    return res.status(400).json({ error: 'В тексте не найдено ни темы, ни клиента, ни телефона' });
+  }
+  audit(req.user.company_id, req.user.name, null, 'lead.quick_draft',
+    [draft.title, draft.client, draft.phone].filter(Boolean).join(' / '));
+  res.json(draft);
+});
+
+// массовые операции (роадмап 2.0): пакетная смена статуса выбранных заявок
+const VALID_STATUSES = ['new', 'work', 'legal', 'quote', 'contract', 'accounting', 'construction', 'done', 'lost'];
+
+app.post('/api/leads/bulk', auth, (req, res) => {
+  const { ids, status, notifyOwners } = req.body || {};
+  if (!Array.isArray(ids) || !ids.length) {
+    return res.status(400).json({ error: 'Не выбраны заявки' });
+  }
+  if (!VALID_STATUSES.includes(status)) {
+    return res.status(400).json({ error: 'Неизвестный статус' });
+  }
+  const now = new Date().toISOString();
+  let updated = 0;
+  const skipped = [];
+  for (const id of ids) {
+    const lead = db.prepare('SELECT * FROM leads WHERE id = ? AND company_id = ?').get(id, req.user.company_id);
+    if (!lead || !canEditLead(lead, req.user) || lead.status === status) {
+      skipped.push(String(id));
+      continue;
+    }
+    db.prepare('UPDATE leads SET status = ?, updated_at = ? WHERE id = ?')
+      .run(status, now, lead.id);
+    audit(req.user.company_id, req.user.name, lead.id, 'lead.bulk',
+      `статус: ${lead.status} → ${status}`);
+    fireWebhooks(req.user.company_id, 'lead.status_changed', {
+      id: lead.id, from: lead.status, to: status,
+    });
+    updated++;
+  }
+  // массовая рассылка: уведомляем владельцев и директоров
+  if (updated && notifyOwners) {
+    const targets = new Set();
+    for (const u of db.prepare(
+      `SELECT username FROM users WHERE company_id = ? AND role IN ('director', 'sales')`
+    ).all(req.user.company_id)) targets.add(u.username);
+    for (const t of targets) {
+      if (t === req.user.username) continue;
+      notify(req.user.company_id, t, null,
+        `Массовая операция: ${updated} заяв(ок) переведено в статус «${status}»`);
+    }
+  }
+  audit(req.user.company_id, req.user.name, null, 'lead.bulk_run',
+    `${updated} обновлено, ${skipped.length} пропущено`);
+  res.json({ updated, skipped: skipped.length });
+});
+
 // ---------- SLA: подсветка и эскалация просроченных заявок (этап 2) ----------
 // раз в 15 минут ищем заявки с прошедшим сроком, не доведённые до конца,
 // уведомляем владельца и директоров; повторно — не чаще раза в сутки.
@@ -1361,6 +1498,45 @@ function scanOverdue() {
 }
 setInterval(scanOverdue, 15 * 60 * 1000);
 scanOverdue();
+
+// «холодные» заявки (роадмап 2.0): нет движения N дней — напоминание
+// ответственному и плашка директору; повторно — не чаще раза в N дней.
+function scanStale() {
+  let rows;
+  try {
+    rows = db.prepare(
+      `SELECT l.*, c.automation FROM leads l
+        JOIN companies c ON c.id = l.company_id
+        WHERE l.status NOT IN ('done', 'lost')`
+    ).all();
+  } catch {
+    return;
+  }
+  for (const lead of rows) {
+    const auto = getAutomation({ automation: lead.automation });
+    const days = Number(auto.staleDays) > 0 ? Number(auto.staleDays) : 7;
+    const cutoff = Date.now() - days * 24 * 3600 * 1000;
+    if (new Date(lead.updated_at).getTime() > cutoff) continue;
+    const last = db.prepare(
+      `SELECT created_at FROM audit_log
+        WHERE lead_id = ? AND action = 'lead.stale'
+        ORDER BY id DESC LIMIT 1`
+    ).get(lead.id);
+    if (last && Date.now() - new Date(last.created_at).getTime() < days * 24 * 3600 * 1000) continue;
+    const staleDays = Math.floor((Date.now() - new Date(lead.updated_at).getTime()) / (24 * 3600 * 1000));
+    audit(lead.company_id, 'system', lead.id, 'lead.stale', `без движения ${staleDays} дн.`);
+    const targets = new Set([lead.owner]);
+    for (const u of db.prepare(
+      `SELECT username FROM users WHERE company_id = ? AND role = 'director'`
+    ).all(lead.company_id)) targets.add(u.username);
+    for (const t of targets) {
+      notify(lead.company_id, t, lead.id,
+        `Заявка «${lead.title}» без движения ${staleDays} дн. — проверьте статус`);
+    }
+  }
+}
+setInterval(scanStale, 60 * 60 * 1000);
+scanStale();
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`[stroycrm] API на http://localhost:${PORT}`);

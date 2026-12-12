@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-export default function LeadForm({ onSubmit, onCancel, initial }) {
+export default function LeadForm({ onSubmit, onCancel, initial, newTitle }) {
   const [form, setForm] = useState({
     title: '',
     client: '',
@@ -28,7 +28,7 @@ export default function LeadForm({ onSubmit, onCancel, initial }) {
     >
       <form className="modal" onSubmit={submit}>
         <h2 className="modal-title">
-          {initial ? 'Редактирование заявки' : 'Новая заявка'}
+          {newTitle || (initial ? 'Редактирование заявки' : 'Новая заявка')}
         </h2>
 
         <div className="field">

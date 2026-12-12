@@ -229,6 +229,11 @@ db.exec(`
     db.exec(`ALTER TABLE companies ADD COLUMN integrations TEXT NOT NULL DEFAULT '{}'`);
     console.log('[db] migration: companies.integrations');
   }
+  // миграция: настройки автоматизации (роадмап 2.0, пункт 0–3 мес.)
+  if (!cols.some((c) => c.name === 'automation')) {
+    db.exec(`ALTER TABLE companies ADD COLUMN automation TEXT NOT NULL DEFAULT '{}'`);
+    console.log('[db] migration: companies.automation');
+  }
 }
 
 export { UPLOADS_DIR };

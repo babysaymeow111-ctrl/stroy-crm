@@ -30,6 +30,14 @@ export const patchLead = (id, patch) =>
 export const deleteLeadApi = (id) =>
   api('/leads/' + encodeURIComponent(id), { method: 'DELETE' });
 
+// быстрый ввод: текст письма/звонка → черновик заявки (роадмап 2.0)
+export const quickDraft = (text) =>
+  api('/leads/quick', { method: 'POST', body: { text } });
+
+// массовая смена статуса выбранных заявок
+export const bulkUpdate = (ids, status, notifyOwners) =>
+  api('/leads/bulk', { method: 'POST', body: { ids, status, notifyOwners } });
+
 export const fetchDocs = (leadId) =>
   api(`/leads/${encodeURIComponent(leadId)}/documents`);
 

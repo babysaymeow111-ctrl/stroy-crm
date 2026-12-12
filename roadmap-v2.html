@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>СтройCRM 2.0 — Новая дорожная карта</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  @page { size: A4; margin: 0; }
+  :root{
+    --bg:#ffffff; --bg-side:#f8f8f8; --ink:#050505; --ink2:#777; --ink3:#888;
+    --line:#eeeeee; --line2:#dddddd;
+    --olive:#587950; --olive-d:#3d5635; --olive-pale:#e8ebdd; --olive-h:#47633e;
+    --won-bg:#e8f4e8; --won-ink:#457545; --lost-bg:#fff2f0; --lost-ink:#c45545;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Inter',-apple-system,BlinkMacSystemFont,sans-serif;color:var(--ink);background:#fff;font-size:10.5pt;line-height:1.5}
+  .page{width:210mm;height:296mm;padding:16mm 16mm 14mm;page-break-after:always;position:relative;overflow:hidden}
+  .page:last-child{page-break-after:auto}
+  h1{font-size:30pt;font-weight:800;letter-spacing:-.5px}
+  h2{font-size:19pt;font-weight:700;letter-spacing:-.3px;margin-bottom:2mm}
+  h3{font-size:12pt;font-weight:600;margin-bottom:1.5mm}
+  .accent{color:var(--olive)}
+  .muted{color:var(--ink2)}
+  .rule{height:2px;background:var(--olive);width:22mm;border-radius:2px;margin:4mm 0 6mm}
+  .chip{display:inline-block;background:var(--olive-pale);color:var(--olive-d);border-radius:999px;padding:1mm 3.5mm;font-size:8.5pt;font-weight:600;margin:0 1.5mm 1.5mm 0}
+  .chip.gray{background:#f2f2f2;color:#555}
+  .footer{position:absolute;left:16mm;right:16mm;bottom:8mm;display:flex;justify-content:space-between;font-size:8pt;color:var(--ink3);border-top:1px solid var(--line);padding-top:2.5mm}
+  ul{padding-left:5mm}
+  li{margin-bottom:1.6mm}
+  .cols{display:flex;gap:6mm}
+  .col{flex:1}
+  .card{border:1px solid var(--line);border-radius:3mm;padding:5mm;background:#fff;margin-bottom:4mm}
+  .card.tint{background:var(--bg-side)}
+  .phase{border-left:2.5mm solid var(--olive);border:1px solid var(--line);border-left-width:2.5mm;border-radius:2mm;padding:4.5mm 5mm;margin-bottom:3.5mm}
+  .phase .phead{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:1.5mm}
+  .badge{font-size:8pt;font-weight:700;color:#fff;background:var(--olive);border-radius:999px;padding:1mm 3mm}
+  table{width:100%;border-collapse:collapse;font-size:9.5pt}
+  th{text-align:left;font-weight:600;color:var(--ink2);border-bottom:1px solid var(--line2);padding:2mm 2mm;font-size:8.5pt;text-transform:uppercase;letter-spacing:.4px}
+  td{border-bottom:1px solid var(--line);padding:2.2mm 2mm;vertical-align:top}
+  .tag{display:inline-block;font-size:8pt;font-weight:600;border-radius:999px;padding:.8mm 2.6mm}
+  .tag.done{background:var(--won-bg);color:var(--won-ink)}
+  .tag.next{background:var(--olive-pale);color:var(--olive-d)}
+  .tag.later{background:#f2f2f2;color:#666}
+  .kpi{border:1px solid var(--line);border-radius:3mm;padding:4mm;text-align:center}
+  .kpi .num{font-size:20pt;font-weight:800;color:var(--olive)}
+  .kpi .lbl{font-size:8.5pt;color:var(--ink2)}
+</style>
+</head>
+<body>
+
+<!-- PAGE 1: COVER -->
+<div class="page" style="display:flex;flex-direction:column;justify-content:space-between">
+  <div>
+    <div class="chip">СтройCRM 2.0 · модульная CRM</div>
+  </div>
+  <div>
+    <h1>Новая дорожная карта<br><span class="accent">развития CRM</span></h1>
+    <div class="rule"></div>
+    <p class="muted" style="font-size:12pt;max-width:120mm">Версия 2.0: от надёжной рабочей системы — к интеллектуальной платформе для строительного бизнеса. Улучшения и новые возможности, которые сделают сервис незаменимым.</p>
+    <div style="margin-top:10mm">
+      <span class="chip gray">ИИ-ассистент</span>
+      <span class="chip gray">Клиентский опыт</span>
+      <span class="chip gray">Аналитика BI</span>
+      <span class="chip gray">Платформа</span>
+    </div>
+  </div>
+  <div class="footer"><span>СтройCRM 2.0 — дорожная карта</span><span>Декабрь 2026</span></div>
+</div>
+
+<!-- PAGE 2: BASELINE -->
+<div class="page">
+  <h2>Точка отсчёта <span class="muted" style="font-weight:500">— дорожная карта v1 выполнена</span></h2>
+  <div class="rule"></div>
+  <div class="cols" style="margin-bottom:5mm">
+    <div class="col kpi"><div class="num">✓</div><div class="lbl">серверное ядро: API, БД,<br>авторизация, роли на сервере</div></div>
+    <div class="col kpi"><div class="num">✓</div><div class="lbl">модули и маршрутизация:<br>отделы, документы, SLA, канбан</div></div>
+    <div class="col kpi"><div class="num">✓</div><div class="lbl">интеграции 1-й и 2-й волны:<br>телефония, e-mail, 1С, подпись</div></div>
+  </div>
+  <div class="card">
+    <h3>Что даёт выполненный план</h3>
+    <ul>
+      <li>CRM работает как полноценный продукт: несколько компаний, сотрудники с ролями, заявки проходят весь путь от лида до сдачи объекта.</li>
+      <li>Данные в PostgreSQL, файлы в облачном хранилище, real-time статусы, аудит-лог — фундамент надёжен.</li>
+      <li>Базовые интеграции закрывают коммуникации и документы; включены отраслевые модули (сметы, закупки, объекты, подрядчики).</li>
+    </ul>
+  </div>
+  <div class="card tint">
+    <h3>Вопрос нового этапа</h3>
+    <p class="muted">Система «делает работу». Следующий уровень — <b>система, которая помогает работать лучше</b>: снимает рутину с сотрудников (ИИ и автоматизация), упрощает жизнь клиентам (портал и мобильный опыт) и показывает директору деньги и риски (BI-аналитика). Плюс превращение CRM в открытую платформу.</p>
+  </div>
+  <div class="footer"><span>СтройCRM 2.0 — дорожная карта</span><span>2 / 8</span></div>
+</div>
+
+<!-- PAGE 3: AI -->
+<div class="page">
+  <h2>Направление 1 · ИИ и автоматизация <span class="muted" style="font-weight:500">— снять рутину</span></h2>
+  <div class="rule"></div>
+  <div class="phase">
+    <div class="phead"><h3>ИИ-ассистент в заявке</h3><span class="badge">Этап 1</span></div>
+    <ul>
+      <li><b>Автозаполнение заявок</b> из входящих: письмо, расшифровка звонка, сообщение в мессенджере → готовая карточка с данными клиента.</li>
+      <li><b>Скоринг лидов:</b> ИИ оценивает перспективность заявки по истории сделок и подсказывает менеджеру, за что хвататься в первую очередь.</li>
+      <li><b>Анализ документов:</b> загрузка договора/сметы → ИИ находит риски, расхождения сумм, отсутствующие пункты; выжимка в 5 строк для юриста.</li>
+      <li><b>Суммаризация звонков и встреч</b> с автопривязкой итогов и задач к заявке.</li>
+    </ul>
+  </div>
+  <div class="phase">
+    <div class="phead"><h3>Конструктор автоматизаций (no-code)</h3><span class="badge">Этап 1–2</span></div>
+    <ul>
+      <li>Правила «когда → делать» без кода: смена статуса → уведомление + задача + документ; просрочка SLA → эскалация директору; новый лид → распределение по нагрузке.</li>
+      <li>Готовые пресеты для стройки: автоназначение прораба по адресу объекта, автозаказ материалов при утверждении сметы.</li>
+      <li>Автогенерация пакета документов: договор + счёт + акт из шаблонов с данными заявки, отправка на подпись в один клик.</li>
+    </ul>
+  </div>
+  <div class="phase">
+    <div class="phead"><h3>Прогнозная аналитика</h3><span class="badge">Этап 2</span></div>
+    <ul>
+      <li>Прогноз закрытия сделки (вероятность + ожидаемая дата) на ML-модели по историческим данным.</li>
+      <li>Предсказание кассовых разрывов: сопоставление графика оплат и затрат по объектам.</li>
+    </ul>
+  </div>
+  <div class="footer"><span>СтройCRM 2.0 — дорожная карта</span><span>3 / 8</span></div>
+</div>
+
+<!-- PAGE 4: CLIENT EXPERIENCE -->
+<div class="page">
+  <h2>Направление 2 · Клиентский опыт <span class="muted" style="font-weight:500">— клиент внутри сервиса</span></h2>
+  <div class="rule"></div>
+  <div class="cols">
+    <div class="col">
+      <div class="card">
+        <h3 class="accent">Клиентский портал 2.0</h3>
+        <ul>
+          <li>Личный кабинет клиента: статус заявки в реальном времени, все документы, история договорённостей.</li>
+          <li><b>Чат с менеджером и отделами</b> прямо в заявке — переписка фиксируется, ничего не теряется в мессенджерах.</li>
+          <li><b>Подпись документов клиентом</b> онлайн (электронная подпись) — без визита в офис.</li>
+          <li><b>Онлайн-оплата</b>: счёт → оплата картой/по СБП → автопривязка к заявке и сверка в 1С.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3 class="accent">Прозрачность стройки</h3>
+        <ul>
+          <li>Фотоотчёты с объекта по расписанию: клиент видит ход строительства в портале.</li>
+          <li>Календарь этапов с уведомлениями «этап начат / завершён».</li>
+          <li>Приёмка работ онлайн: чек-лист, замечания, подписание акта.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="col">
+      <div class="card">
+        <h3 class="accent">Мобильный опыт</h3>
+        <ul>
+          <li>PWA с push-уведомлениями: новые заявки, задачи отдела, кнопка «Утвердить» для руководителя.</li>
+          <li><b>Офлайн-режим для прорабов:</b> фотоотчёты и замечания на объекте без сети, синхронизация при появлении связи.</li>
+          <li>Голосовой ввод замечаний и задач — диктовка вместо печатания в перчатках на объекте.</li>
+        </ul>
+      </div>
+      <div class="card tint">
+        <h3>Сервис как конкурентное преимущество</h3>
+        <p class="muted">Клиент строительной компании обычно «пропадает» после подписания договора. Портал с оплатой, фотоотчётами и чатом удерживает внимание до сдачи объекта — это повторные продажи и рекомендации. Метрика этапа: ≥60% активных клиентов в портале.</p>
+      </div>
+    </div>
+  </div>
+  <div class="footer"><span>СтройCRM 2.0 — дорожная карта</span><span>4 / 8</span></div>
+</div>
+
+<!-- PAGE 5: BI -->
+<div class="page">
+  <h2>Направление 3 · Аналитика и управление <span class="muted" style="font-weight:500">— BI для директора</span></h2>
+  <div class="rule"></div>
+  <div class="card">
+    <h3>Финансовый контур</h3>
+    <ul>
+      <li><b>P&L по объектам:</b> выручка, затраты (материалы, работы, подрядчики, накладные), маржа — автоматически из заявок, смет и оплат.</li>
+      <li><b>Движение денег:</b> план/факт оплат, дебиторка по клиентам, прогноз кассовых разрывов на 3 месяца.</li>
+      <li><b>Себестоимость этапа стройки:</b> где перерасход сметы и почему.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3>Операционный контур</h3>
+    <ul>
+      <li><b>Воронка продаж v2:</b> конверсия по этапам и менеджерам, цена лида по каналам, ROI рекламных источников (через интеграции).</li>
+      <li><b>Нагрузка и скорость отделов:</b> средний цикл по отделам, bottlenecks — где заявки «застревают».</li>
+      <li><b>Качество и претензии:</b> динамика дефектов по подрядчикам, рейтинг подрядчиков по срокам и переделкам.</li>
+    </ul>
+  </div>
+  <div class="card tint">
+    <h3>Механика внедрения</h3>
+    <ul>
+      <li>Каждый дашборд — с drill-down: от цифры до конкретной заявки за два клика.</li>
+      <li>Еженедельный отчёт директору на e-mail: ключевые метрики + аномалии («смета №123 перерасходована на 18%»).</li>
+      <li>Экспорт в Excel/PDF и выгрузка метрик во внешние BI (Google Sheets-аддоны, API).</li>
+    </ul>
+  </div>
+  <div class="footer"><span>СтройCRM 2.0 — дорожная карта</span><span>5 / 8</span></div>
+</div>
+
+<!-- PAGE 6: PLATFORM -->
+<div class="page">
+  <h2>Направление 4 · Платформа и экосистема <span class="muted" style="font-weight:500">— рост за пределы своих клиентов</span></h2>
+  <div class="rule"></div>
+  <div class="phase">
+    <div class="phead"><h3>Открытая платформа</h3><span class="badge">Этап 2</span></div>
+    <ul>
+      <li><b>Публичное API и вебхуки</b> по всем сущностям: заявки, документы, оплаты — для интеграций клиентов без нашего участия.</li>
+      <li><b>Маркетплейс плагинов:</b> сторонние разработчики подключают интеграции (CRM-надстройки, отраслевые сервисы); доля платформы с продаж.</li>
+      <li><b>Партнёрская сеть:</b> компании-франчайзи внедряют CRM у подрядчиков и поставщиков — единое пространство на весь строительный цикл.</li>
+    </ul>
+  </div>
+  <div class="phase">
+    <div class="phead"><h3>Коммерческая модель</h3><span class="badge">Этап 2–3</span></div>
+    <ul>
+      <li><b>Тарифы по активным пользователям и объёму хранилища;</b> free-период для небольших компаний до 5 сотрудников.</li>
+      <li>Модульный прайс: базовый пакет + платные отраслевые модули (сметы, технадзор).</li>
+      <li>Self-serve регистрация компании с картой — без менеджера продаж на входе.</li>
+    </ul>
+  </div>
+  <div class="phase">
+    <div class="phead"><h3>Корпоративный уровень</h3><span class="badge">Этап 3</span></div>
+    <ul>
+      <li>SSO (Google Workspace / Яндекс ID), 2FA, политики паролей.</li>
+      <li>White-label: CRM под брендом девелоперской компании.</li>
+      <li>Гарантии SLA 99.9%, региональные хранилища, сертифицированный контур для крупных заказчиков.</li>
+    </ul>
+  </div>
+  <div class="footer"><span>СтройCRM 2.0 — дорожная карта</span><span>6 / 8</span></div>
+</div>
+
+<!-- PAGE 7: TIMELINE -->
+<div class="page">
+  <h2>План-график v2.0 <span class="muted" style="font-weight:500">— 12 месяцев</span></h2>
+  <div class="rule"></div>
+  <table>
+    <tr><th style="width:26mm">Срок</th><th>Направление</th><th>Результат</th><th style="width:20mm">Тип</th></tr>
+    <tr><td>0–3 мес.</td><td>ИИ-ассистент: автозаполнение заявок, суммаризация звонков, анализ документов</td><td>Менеджер и юрист экономят 1–2 часа в день</td><td><span class="tag next">улучшение</span></td></tr>
+    <tr><td>1–4 мес.</td><td>Конструктор автоматизаций + автопакет документов с подписью</td><td>Рутина отделов сводится к минимуму</td><td><span class="tag next">улучшение</span></td></tr>
+    <tr><td>2–5 мес.</td><td>Клиентский портал 2.0: чат, онлайн-подпись, оплата по СБП</td><td>Клиент внутри сервиса до сдачи объекта</td><td><span class="tag next">новое</span></td></tr>
+    <tr><td>3–6 мес.</td><td>Фотоотчёты и календарь объекта; PWA с push и офлайн-режимом</td><td>Прозрачность стройки, мобильная работа прорабов</td><td><span class="tag next">новое</span></td></tr>
+    <tr><td>4–7 мес.</td><td>BI: P&L по объектам, воронка v2, отчёт директору, экспорт</td><td>Директор управляет цифрами, а не догадками</td><td><span class="tag next">улучшение</span></td></tr>
+    <tr><td>6–9 мес.</td><td>Прогнозная аналитика: вероятность сделок, кассовые разрывы</td><td>Решения на основе прогнозов</td><td><span class="tag later">новое</span></td></tr>
+    <tr><td>6–12 мес.</td><td>Публичное API, маркетплейс плагинов, тарифы и self-serve</td><td>Выход в масштабируемый SaaS</td><td><span class="tag later">новое</span></td></tr>
+    <tr><td>9–12 мес.</td><td>SSO/2FA, white-label, SLA 99.9% для крупных клиентов</td><td>Готовность к корпоративным продажам</td><td><span class="tag later">новое</span></td></tr>
+  </table>
+  <div class="card tint" style="margin-top:4mm">
+    <h3>Принципы этапа</h3>
+    <ul>
+      <li>Сначала ИИ и автоматизация (максимальный эффект на тех, кто в системе каждый день), потом клиентский контур, потом платформа.</li>
+      <li>Каждая фича проверяется на пилотных компаниях-клиентах до раскатки; метрика эффекта объявляется до старта разработки.</li>
+      <li>Ничего не ломается: новые возможности — надстройки над выполненным ядром v1.</li>
+    </ul>
+  </div>
+  <div class="footer"><span>СтройCRM 2.0 — дорожная карта</span><span>7 / 8</span></div>
+</div>
+
+<!-- PAGE 8: NEXT STEPS -->
+<div class="page">
+  <h2>Ближайшие шаги <span class="muted" style="font-weight:500">— первый спринт</span></h2>
+  <div class="rule"></div>
+  <div class="cols">
+    <div class="col">
+      <div class="card">
+        <h3 class="accent">Эта неделя</h3>
+        <ul>
+          <li>Выбрать поставщика LLM и посчитать стоимость ИИ-функций на активного пользователя.</li>
+          <li>Собрать у пилотных клиентов топ-5 рутинных операций — что автоматизируем первым.</li>
+          <li>Спроектировать контракт ИИ-сервиса (вход/выход, приватность данных компаний).</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3 class="accent">Спринт 1</h3>
+        <ul>
+          <li>Суммаризация входящих звонков и писем → черновик комментария в заявке.</li>
+          <li>Первые 3 правила конструктора автоматизаций + пресет «новый лид → распределение».</li>
+          <li>Метрика успеха: −30% ручного ввода по заявкам на пилоте.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="col">
+      <div class="card">
+        <h3 class="accent">Критерии успеха v2.0</h3>
+        <ul>
+          <li>Менеджер заводит лида за &lt; 2 минут (было 10+).</li>
+          <li>Юрист получает выжимку договора до чтения оригинала.</li>
+          <li>Директор видит маржу каждого объекта без запросов в бухгалтерию.</li>
+          <li>≥60% клиентов заходят в портал хотя бы раз в месяц.</li>
+        </ul>
+      </div>
+      <div class="card tint">
+        <h3>Риски и снятие</h3>
+        <ul>
+          <li>Стоимость ИИ → лимиты по тарифам + кэширование частых запросов.</li>
+          <li>Приватность данных клиентов → ИИ-обработка только по данным компании, без обучения на них.</li>
+          <li>Расползание scope → жёсткий «топ-5 болей» из опроса клиентов перед каждым спринтом.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div style="margin-top:4mm;border:1px solid var(--line);border-radius:3mm;padding:6mm;background:var(--olive-pale)">
+    <p style="font-size:12pt;font-weight:700;color:var(--olive-d)">Цель года: СтройCRM 2.0 — интеллектуальная платформа, где ИИ делает рутину, клиент видит стройку на ладони, а директор принимает решения по цифрам. Сервис, без которого строительная компания больше не хочет работать.</p>
+  </div>
+  <div class="footer"><span>СтройCRM 2.0 — дорожная карта</span><span>8 / 8</span></div>
+</div>
+
+</body>
+</html>

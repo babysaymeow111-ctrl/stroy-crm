@@ -2360,6 +2360,7 @@ const AUTOMATION_PRESETS = [
 ];
 
 app.get('/api/automation/rules', auth, (req, res) => {
+  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
   const rules = db.prepare(
     'SELECT * FROM automation_rules WHERE company_id = ? ORDER BY created_at'
   ).all(req.company.id);
@@ -2440,6 +2441,7 @@ app.post('/api/automation/presets', auth, (req, res) => {
 
 // журнал срабатываний правил
 app.get('/api/automation/log', auth, (req, res) => {
+  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
   const rows = db.prepare(
     `SELECT * FROM audit_log WHERE company_id = ? AND action IN ('rule.triggered', 'rule.assign', 'rule.status')
       ORDER BY id DESC LIMIT 100`

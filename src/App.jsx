@@ -216,17 +216,19 @@ function Shell() {
                   </NavLink>
                 </li>
               )}
-              <li>
-                <NavLink
-                  to="/module/automation"
-                  className={({ isActive }) =>
-                    'nav-item' + (isActive ? ' active' : '')
-                  }
-                >
-                  <Icon name="settings" />
-                  Автоматизация
-                </NavLink>
-              </li>
+              {isDirector && (
+                <li>
+                  <NavLink
+                    to="/module/automation"
+                    className={({ isActive }) =>
+                      'nav-item' + (isActive ? ' active' : '')
+                    }
+                  >
+                    <Icon name="settings" />
+                    Автоматизация
+                  </NavLink>
+                </li>
+              )}
               {isDirector && (
                 <li>
                   <NavLink
@@ -313,7 +315,7 @@ function Shell() {
             />
             <Route
               path="/module/automation"
-              element={<Automation />}
+              element={user.role === 'director' ? <Automation /> : <NoAccess />}
             />
             <Route
               path="/module/analytics"

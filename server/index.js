@@ -363,10 +363,10 @@ app.post('/api/leads', auth, (req, res) => {
   const id = crypto.randomUUID();
   let owner = req.user.role === 'director' && b.owner ? b.owner : req.user.username;
   // автораспределение (роадмап 2.0): директор создаёт заявку без ответственного —
-  // распределяем между продавцами по очереди
+  // распределяем между продавцами выбранным способом (очередь или наименьшая загрузка)
   const auto = getAutomation(req.company);
   if (req.user.role === 'director' && auto.autoAssign !== false && !b.owner) {
-    const pick = pickNextSales(req.company.id);
+    const pick = pickSalesByMode(req.company.id, auto.assignMode);
     if (pick) owner = pick;
   }
   db.prepare(
@@ -2187,6 +2187,10 @@ app.patch('/api/settings/automation', auth, (req, res) => {
       b.staleDays !== undefined && Number(b.staleDays) > 0
         ? Math.min(Number(b.staleDays), 90)
         : cur.staleDays,
+    assignMode:
+      b.assignMode === 'least_loaded' || b.assignMode === 'round_robin'
+        ? b.assignMode
+        : cur.assignMode,
   };
   db.prepare('UPDATE companies SET automation = ? WHERE id = ?')
     .run(JSON.stringify(next), req.company.id);
@@ -2280,6 +2284,7 @@ function getAutomation(company) {
   return {
     autoAssign: a.autoAssign !== false,
     staleDays: Number(a.staleDays) > 0 ? Number(a.staleDays) : 7,
+    assignMode: a.assignMode === 'least_loaded' ? 'least_loaded' : 'round_robin',
   };
 }
 
@@ -2305,9 +2310,28 @@ function pickNextSales(companyId) {
   return pick;
 }
 
+// продавец с наименьшим числом активных заявок
+function pickLeastLoadedSales(companyId) {
+  const rows = db.prepare(
+    `SELECT u.username,
+            (SELECT COUNT(*) FROM leads l
+              WHERE l.owner = u.username AND l.company_id = ?
+                AND l.status NOT IN ('done', 'lost')) AS n
+       FROM users u
+      WHERE u.company_id = ? AND u.role = 'sales'
+      ORDER BY n ASC, u.name ASC`
+  ).all(companyId, companyId);
+  return rows.length ? rows[0].username : null;
+}
+
+// выбор продавца по способу распределения: round_robin | least_loaded
+function pickSalesByMode(companyId, mode) {
+  return mode === 'least_loaded' ? pickLeastLoadedSales(companyId) : pickNextSales(companyId);
+}
+
 // движок правил автоматизации: «когда событие → делать действие» (роадмап 2.0)
 // события: lead.created, lead.status_changed, lead.stale
-// действия: notify (owner | director | username), assign (username | round_robin), set_status
+// действия: notify (owner | director | username), assign (username | round_robin | least_loaded), set_status
 function runAutomationRules(companyId, event, lead, prevStatus = '') {
   let rules;
   try {
@@ -2336,11 +2360,13 @@ function runAutomationRules(companyId, event, lead, prevStatus = '') {
             `Правило «${r.name}»: заявка «${lead.title}» — сработало правило автоматизации`);
         }
       } else if (r.action_type === 'assign') {
-        // 'round_robin' (и старый 'least_loaded') — раздать по очереди продавцам
+        // 'round_robin' — по очереди, 'least_loaded' (и пустое) — наименее загруженному
         const pick =
           r.action_value && r.action_value !== 'least_loaded' && r.action_value !== 'round_robin'
             ? r.action_value
-            : pickNextSales(companyId);
+            : r.action_value === 'least_loaded'
+              ? pickLeastLoadedSales(companyId)
+              : pickNextSales(companyId);
         if (pick && pick !== lead.owner) {
           db.prepare('UPDATE leads SET owner = ?, updated_at = ? WHERE id = ?')
             .run(pick, new Date().toISOString(), lead.id);

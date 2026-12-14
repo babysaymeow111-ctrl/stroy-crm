@@ -187,7 +187,7 @@ export default function Settings() {
             <span>
               <b>Автораспределение заявок</b>
               <span className="settings-hint">
-                {' '}— новые заявки без ответственного распределяются между продавцами по очереди
+                {' '}— новые заявки без ответственного автоматически назначаются продавцу
               </span>
             </span>
             <input
@@ -204,6 +204,32 @@ export default function Settings() {
               }
             />
           </label>
+          <div className="integration-row">
+            <span>
+              <b>Способ распределения</b>
+              <span className="settings-hint">
+                {' '}— по очереди или наименее загруженному продавцу
+              </span>
+            </span>
+            <select
+              className="input"
+              style={{ width: 220 }}
+              value={data.automation?.assignMode ?? 'round_robin'}
+              disabled={busy}
+              onChange={(e) =>
+                run(() =>
+                  api('/settings/automation', {
+                    method: 'PATCH',
+                    body: { assignMode: e.target.value },
+                  })
+                )
+              }
+              aria-label="Способ распределения заявок"
+            >
+              <option value="round_robin">По очереди</option>
+              <option value="least_loaded">Наименее загруженному</option>
+            </select>
+          </div>
           <div className="integration-row">
             <span>
               <b>«Холодные» заявки</b>

@@ -27,9 +27,11 @@ function ruleText(r) {
           ? r.actionValue
           : 'владельцу заявки'
       : r.actionType === 'assign'
-        ? r.actionValue && r.actionValue !== 'least_loaded' && r.actionValue !== 'round_robin'
-          ? r.actionValue
-          : 'по очереди всем продавцам'
+        ? r.actionValue === 'least_loaded'
+          ? 'наименее загруженному продавцу'
+          : r.actionValue && r.actionValue !== 'round_robin'
+            ? r.actionValue
+            : 'по очереди всем продавцам'
         : STATUS_LABELS[r.actionValue] || r.actionValue || '—';
   return `${EVENT_LABELS[r.event] || r.event}${cond} → ${ACTION_LABELS[r.actionType] || r.actionType} ${act}`;
 }
@@ -218,6 +220,7 @@ export default function Automation() {
                   onChange={(e) => setForm((f) => ({ ...f, actionValue: e.target.value }))}
                 >
                   <option value="round_robin">По очереди всем продавцам</option>
+                  <option value="least_loaded">Наименее загруженному продавцу</option>
                 </select>
               </div>
             )}

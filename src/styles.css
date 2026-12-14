@@ -329,6 +329,12 @@ a {
   border-color: var(--border-strong);
 }
 
+.btn-secondary svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
 .icon-btn {
   width: 34px;
   height: 34px;

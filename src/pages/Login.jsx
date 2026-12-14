@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { isNative, getApiBase, setApiBase } from '../api/client.js';
+import ApkLink from '../components/ApkLink.jsx';
 
 export default function Login({ onRegister }) {
   const { companies, login } = useAuth();
@@ -118,6 +119,8 @@ export default function Login({ onRegister }) {
             Зарегистрировать новую компанию
           </button>
         )}
+
+        <ApkLink />
       </form>
     </div>
   );

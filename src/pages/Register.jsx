@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { modules } from '../modules.js';
 import { isNative, getApiBase, setApiBase } from '../api/client.js';
+import ApkLink from '../components/ApkLink.jsx';
 
 const USERNAME_RE = /^[a-z0-9_.-]{3,20}$/i;
 
@@ -243,6 +244,8 @@ export default function Register({ onBack }) {
             ← Уже есть компания? Войти
           </button>
         )}
+
+        <ApkLink />
       </form>
     </div>
   );

@@ -7,6 +7,7 @@ import { canAccess } from './data/store.js';
 import { roleTitle } from './data/users.js';
 import Icon from './components/Icon.jsx';
 import ChangePasswordModal from './components/ChangePasswordModal.jsx';
+import PwaBanner from './components/PwaBanner.jsx';
 import NotificationsBell from './components/NotificationsBell.jsx';
 import { isNative } from './api/client.js';
 import { initPush, stopPush } from './mobile/push.js';
@@ -72,6 +73,7 @@ function NoAccess() {
 export default function App() {
   return (
     <AuthProvider>
+      <PwaBanner />
       <Shell />
     </AuthProvider>
   );

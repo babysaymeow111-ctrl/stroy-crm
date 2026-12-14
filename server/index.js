@@ -69,6 +69,8 @@ const publicUser = (u) => ({
 });
 const publicCompany = (c) => ({
   id: c.id, name: c.name, modules: JSON.parse(c.modules), createdAt: c.created_at,
+  tariff: c.tariff || 'starter',
+  features: tarFeatures(c),
 });
 const publicLead = (l) => ({
   id: l.id, companyId: l.company_id, owner: l.owner,
@@ -138,6 +140,12 @@ function auth(req, res, next) {
     if (!company) return res.status(401).json({ error: 'Компания не найдена' });
     req.user = user;
     req.company = company;
+    // доступ из Android-приложения только на тарифах с features.app
+    if (req.headers['x-client'] === 'android' && !tarFeatures(company).app) {
+      return res.status(403).json({
+        error: 'Android-приложение недоступно на тарифе «Старт». Перейдите на тариф «Бизнес» в настройках.',
+      });
+    }
     next();
   } catch {
     return res.status(401).json({ error: 'Сессия истекла, войдите заново' });
@@ -252,6 +260,12 @@ app.post('/api/auth/login', (req, res) => {
     return res.status(401).json({ error: 'Неверный логин или пароль' });
   }
   const company = db.prepare('SELECT * FROM companies WHERE id = ?').get(user.company_id);
+  // тариф «Старт» не даёт доступа через Android-приложение (заголовок X-Client)
+  if (req.headers['x-client'] === 'android' && !tarFeatures(company).app) {
+    return res.status(403).json({
+      error: 'Android-приложение недоступно на тарифе «Старт». Войдите через веб-версию или перейдите на тариф «Бизнес» в настройках.',
+    });
+  }
   res.json({ token: sign(user), user: publicUser(user), company: publicCompany(company) });
 });
 
@@ -359,13 +373,26 @@ app.post('/api/leads', auth, (req, res) => {
   if (!canAccess(req.user, req.company, 'sales')) {
     return res.status(403).json({ error: 'Нет доступа к продажам' });
   }
+  // лимит заявок в месяц по тарифу (на «Старте» — 100)
+  const q = leadQuota(req.company);
+  if (q.limit && q.used >= q.limit) {
+    return res.status(403).json({
+      error: `Лимит тарифа «${tariffOf(req.company).title}»: ${q.limit} заявок в месяц — лимит исчерпан (${q.used}). Перейдите на тариф «Бизнес» в настройках.`,
+    });
+  }
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
   let owner = req.user.role === 'director' && b.owner ? b.owner : req.user.username;
   // автораспределение (роадмап 2.0): директор создаёт заявку без ответственного —
-  // распределяем между продавцами выбранным способом (очередь или наименьшая загрузка)
+  // распределяем между продавцами выбранным способом (очередь или наименьшая загрузка).
+  // на тарифах без автоматизаций (features.automation) не распределяем
   const auto = getAutomation(req.company);
-  if (req.user.role === 'director' && auto.autoAssign !== false && !b.owner) {
+  if (
+    req.user.role === 'director' &&
+    tarFeatures(req.company).automation &&
+    auto.autoAssign !== false &&
+    !b.owner
+  ) {
     const pick = pickSalesByMode(req.company.id, auto.assignMode);
     if (pick) owner = pick;
   }
@@ -2019,6 +2046,12 @@ function apiKeyAuth(req, res, next) {
   if (!row) return res.status(401).json({ error: 'Неверный API-ключ' });
   const company = db.prepare('SELECT * FROM companies WHERE id = ?').get(row.company_id);
   if (!company) return res.status(401).json({ error: 'Компания не найдена' });
+  // открытый API доступен только на тарифах с features.api (на «Старте» его нет)
+  if (!tarFeatures(company).api) {
+    return res.status(403).json({
+      error: `Открытый API недоступен на тарифе «${tariffOf(company).title}». Перейдите на тариф «Бизнес» в настройках.`,
+    });
+  }
   req.company = company;
   next();
 }
@@ -2043,6 +2076,12 @@ app.get('/api/v1/leads/:id', apiKeyAuth, (req, res) => {
 app.post('/api/v1/leads', apiKeyAuth, (req, res) => {
   const b = req.body || {};
   if (!b.title?.trim()) return res.status(400).json({ error: 'Укажите название заявки' });
+  const q = leadQuota(req.company);
+  if (q.limit && q.used >= q.limit) {
+    return res.status(403).json({
+      error: `Лимит тарифа «${tariffOf(req.company).title}»: ${q.limit} заявок в месяц — лимит исчерпан (${q.used}).`,
+    });
+  }
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
   db.prepare(
@@ -2081,11 +2120,29 @@ app.patch('/api/v1/leads/:id', apiKeyAuth, (req, res) => {
 
 // ---------- тарифы, биллинг, интеграции, API-настройки (этап 3) ----------
 
+// три пакета подписки: Старт / Бизнес / Профи.
+// features управляет доступностью: Android-приложение, push, автоматизации, API, интеграции.
+// leadLimit — заявок в месяц (null = без лимита).
 const TARIFS = {
-  starter: { title: 'Старт', price: 990, userLimit: 5, storageMb: 1024, desc: 'До 5 сотрудников, продажи и документы' },
-  business: { title: 'Бизнес', price: 2490, userLimit: 20, storageMb: 10240, desc: 'До 20 сотрудников, все отделы и отчёты' },
-  enterprise: { title: 'Антерпрайз', price: 5900, userLimit: 999, storageMb: 102400, desc: 'Без ограничений, API и вебхуки' },
+  starter: {
+    title: 'Старт', price: 2990, userLimit: 2, storageMb: 1024, leadLimit: 100,
+    features: { app: false, push: false, automation: false, api: false, integrations: false },
+    desc: 'До 2 сотрудников, до 100 заявок в месяц. Только веб-версия',
+  },
+  business: {
+    title: 'Бизнес', price: 4990, userLimit: 10, storageMb: 10240, leadLimit: null,
+    features: { app: true, push: false, automation: true, api: true, integrations: true },
+    desc: 'До 10 сотрудников, Android-приложение (без push-уведомлений) и автоматизации',
+  },
+  enterprise: {
+    title: 'Профи', price: 9990, userLimit: 999, storageMb: 102400, leadLimit: null,
+    features: { app: true, push: true, automation: true, api: true, integrations: true },
+    desc: 'Без ограничений: push-уведомления, API, интеграции',
+  },
 };
+
+// возможности тарифа компании (старые записи без tariff получают «Старт»)
+const tarFeatures = (c) => (TARIFS[c?.tariff || 'starter'] || TARIFS.starter).features;
 
 // цена подключённого модуля, ₽/мес (модульный прайс, роадмап 2.0 батч 7)
 const MODULE_PRICES = {
@@ -2113,6 +2170,19 @@ const storageUsedBytes = (companyId) => {
 };
 
 const tariffOf = (c) => TARIFS[c?.tariff || 'starter'] || TARIFS.starter;
+
+// заявки, созданные компанией в текущем месяце, и лимит тарифа (null = без лимита)
+const leadQuota = (company) => {
+  const tar = tariffOf(company);
+  const month = new Date().toISOString().slice(0, 7);
+  let used = 0;
+  try {
+    used = db
+      .prepare('SELECT COUNT(*) AS n FROM leads WHERE company_id = ? AND substr(created_at, 1, 7) = ?')
+      .get(company.id, month).n;
+  } catch { /* нет таблицы */ }
+  return { used, limit: tar.leadLimit || null };
+};
 
 const monthlyTotalOf = (c) => {
   const tar = tariffOf(c);
@@ -2153,6 +2223,7 @@ app.get('/api/settings', auth, (req, res) => {
   const { tar, modSum, total } = monthlyTotalOf(req.company);
   const userCount = db.prepare('SELECT COUNT(*) AS n FROM users WHERE company_id = ?').get(req.company.id).n;
   const usedBytes = storageUsedBytes(req.company.id);
+  const leadQ = leadQuota(req.company);
   res.json({
     ...publicCompanyBilling(req.company),
     apiToken: getApiToken(req.company.id),
@@ -2162,6 +2233,8 @@ app.get('/api/settings', auth, (req, res) => {
       usersLimit: tar.userLimit,
       storageUsedMb: Math.round((usedBytes / 1048576) * 10) / 10,
       storageLimitMb: tar.storageMb,
+      leadsUsed: leadQ.used,
+      leadsLimit: leadQ.limit,
       tariffPrice: tar.price,
       modulesPrice: modSum,
       monthlyTotal: total,
@@ -2176,6 +2249,9 @@ app.get('/api/settings', auth, (req, res) => {
 // настройки автоматизации (роадмап 2.0): автораспределение, «холодные» заявки
 app.patch('/api/settings/automation', auth, (req, res) => {
   if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  if (!tarFeatures(req.company).automation) {
+    return res.status(403).json({ error: 'Автоматизации недоступны на тарифе «Старт». Перейдите на тариф «Бизнес».' });
+  }
   const b = req.body || {};
   const cur = getAutomation(req.company);
   let raw = {};
@@ -2200,6 +2276,9 @@ app.patch('/api/settings/automation', auth, (req, res) => {
 
 app.post('/api/settings/api-token/regenerate', auth, (req, res) => {
   if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  if (!tarFeatures(req.company).api) {
+    return res.status(403).json({ error: 'Открытый API недоступен на тарифе «Старт». Перейдите на тариф «Бизнес».' });
+  }
   const token = 'scrm_' + crypto.randomUUID().replace(/-/g, '');
   db.prepare(
     `INSERT INTO api_tokens (company_id, token, created_at) VALUES (?, ?, ?)
@@ -2237,6 +2316,9 @@ app.post('/api/settings/webhooks/:id/test', auth, (req, res) => {
 
 app.patch('/api/settings/integrations', auth, (req, res) => {
   if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  if (!tarFeatures(req.company).integrations) {
+    return res.status(403).json({ error: 'Интеграции недоступны на тарифе «Старт». Перейдите на тариф «Бизнес».' });
+  }
   let cur = {};
   try { cur = JSON.parse(req.company.integrations || '{}'); } catch { cur = {}; }
   const patch = req.body || {};
@@ -2333,6 +2415,11 @@ function pickSalesByMode(companyId, mode) {
 // события: lead.created, lead.status_changed, lead.stale
 // действия: notify (owner | director | username), assign (username | round_robin | least_loaded), set_status
 function runAutomationRules(companyId, event, lead, prevStatus = '') {
+  // на тарифах без автоматизаций (features.automation) движок не работает
+  try {
+    const comp = db.prepare('SELECT tariff FROM companies WHERE id = ?').get(companyId);
+    if (comp && !tarFeatures(comp).automation) return;
+  } catch { /* нет таблицы — продолжаем как раньше */ }
   let rules;
   try {
     rules = db.prepare(
@@ -2427,6 +2514,9 @@ app.get('/api/automation/rules', auth, (req, res) => {
 
 app.post('/api/automation/rules', auth, (req, res) => {
   if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  if (!tarFeatures(req.company).automation) {
+    return res.status(403).json({ error: 'Автоматизации недоступны на тарифе «Старт». Перейдите на тариф «Бизнес».' });
+  }
   const b = req.body || {};
   const name = String(b.name || '').trim();
   if (!name) return res.status(400).json({ error: 'Укажите название правила' });
@@ -2473,6 +2563,9 @@ app.delete('/api/automation/rules/:id', auth, (req, res) => {
 // готовые наборы правил одним нажатием
 app.post('/api/automation/presets', auth, (req, res) => {
   if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  if (!tarFeatures(req.company).automation) {
+    return res.status(403).json({ error: 'Автоматизации недоступны на тарифе «Старт». Перейдите на тариф «Бизнес».' });
+  }
   const ids = Array.isArray(req.body?.presets) ? req.body.presets : [];
   let added = 0;
   for (const p of AUTOMATION_PRESETS.filter((p) => ids.includes(p.id))) {

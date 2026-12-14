@@ -31,6 +31,9 @@ export async function api(path, { method = 'GET', body } = {}) {
   const token = getToken();
   if (token) headers.Authorization = 'Bearer ' + token;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
+  // сервер использует этот заголовок, чтобы ограничить доступ из
+  // Android-приложения на тарифах без app (например, на «Старте»)
+  if (isNative()) headers['X-Client'] = 'android';
 
   let res;
   try {
@@ -71,7 +74,10 @@ export async function api(path, { method = 'GET', body } = {}) {
 // Скачать документ с авторизацией → object URL для временной ссылки.
 export async function docFileUrl(docId) {
   const res = await fetch(`${getApiBase()}/api/documents/${docId}/file`, {
-    headers: { Authorization: 'Bearer ' + (getToken() || '') },
+    headers: {
+      Authorization: 'Bearer ' + (getToken() || ''),
+      ...(isNative() ? { 'X-Client': 'android' } : {}),
+    },
   });
   if (!res.ok) throw new Error('Не удалось скачать файл');
   return URL.createObjectURL(await res.blob());
@@ -80,7 +86,10 @@ export async function docFileUrl(docId) {
 // Загрузить фото с авторизацией → object URL для превью.
 export async function photoFileUrl(photoId) {
   const res = await fetch(`${getApiBase()}/api/photos/${photoId}/file`, {
-    headers: { Authorization: 'Bearer ' + (getToken() || '') },
+    headers: {
+      Authorization: 'Bearer ' + (getToken() || ''),
+      ...(isNative() ? { 'X-Client': 'android' } : {}),
+    },
   });
   if (!res.ok) throw new Error('Не удалось загрузить фото');
   return URL.createObjectURL(await res.blob());

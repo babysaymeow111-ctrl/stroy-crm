@@ -8,6 +8,7 @@ import { roleTitle } from './data/users.js';
 import Icon from './components/Icon.jsx';
 import ChangePasswordModal from './components/ChangePasswordModal.jsx';
 import PwaBanner from './components/PwaBanner.jsx';
+import ApkLink from './components/ApkLink.jsx';
 import NotificationsBell from './components/NotificationsBell.jsx';
 import { isNative } from './api/client.js';
 import { initPush, stopPush } from './mobile/push.js';
@@ -116,9 +117,10 @@ function Shell() {
     setMenuOpen(false);
   }, [location.pathname]);
 
-  // push-уведомления на Android: запускаем после входа, глушим при выходе
+  // push-уведомления на Android: запускаем после входа, глушим при выходе.
+  // на тарифах без push (features.push, например «Бизнес») не запускаем
   useEffect(() => {
-    if (user && company && isNative()) initPush();
+    if (user && company && isNative() && company.features?.push) initPush();
     if (!user) stopPush();
   }, [user, company]);
 
@@ -218,7 +220,7 @@ function Shell() {
                   </NavLink>
                 </li>
               )}
-              {isDirector && (
+              {isDirector && company.features?.automation !== false && (
                 <li>
                   <NavLink
                     to="/module/automation"
@@ -259,6 +261,11 @@ function Shell() {
               )}
             </ul>
           </div>
+        </div>
+
+        {/* ссылка на скачивание APK — над учётной записью */}
+        <div className="sidebar-apk">
+          <ApkLink />
         </div>
 
         <div className="sidebar-user">
@@ -317,7 +324,13 @@ function Shell() {
             />
             <Route
               path="/module/automation"
-              element={user.role === 'director' ? <Automation /> : <NoAccess />}
+              element={
+                user.role === 'director' && company.features?.automation !== false ? (
+                  <Automation />
+                ) : (
+                  <NoAccess />
+                )
+              }
             />
             <Route
               path="/module/analytics"

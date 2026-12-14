@@ -2623,6 +2623,39 @@ tbody tr:hover {
   text-decoration: underline;
 }
 
+/* ссылка на APK в боковом меню (над учётной записью) */
+.sidebar-apk {
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.sidebar-apk .apk-link {
+  justify-content: flex-start;
+  margin-top: 0;
+  font-size: 13px;
+}
+
+/* список возможностей в карточках тарифов */
+.tariff-features {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  text-align: left;
+}
+
+.tariff-features li {
+  padding: 2px 0;
+}
+
+.tariff-features li.yes {
+  color: #3f7d3a;
+}
+
+.tariff-features li.no {
+  color: #9a9a9a;
+}
+
 /* баннер вместо стандартного промпта установки PWA */
 .pwa-banner {
   position: fixed;

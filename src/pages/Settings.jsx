@@ -54,6 +54,8 @@ export default function Settings() {
   };
 
   const currentTariff = data.tariffs.find((t) => t.id === data.tariff);
+  // возможности текущего тарифа: скрываем/блокируем недоступные разделы
+  const feats = currentTariff?.features || {};
 
   return (
     <>
@@ -112,13 +114,19 @@ export default function Settings() {
           <span className="card-title">Открытый API</span>
           <button
             className="btn-secondary"
-            disabled={busy}
+            disabled={busy || feats.api === false}
             onClick={() => run(() => api('/settings/api-token/regenerate', { method: 'POST' }))}
           >
             Обновить ключ
           </button>
         </div>
         <div className="settings-block">
+          {feats.api === false && (
+            <p className="settings-hint">
+              Открытый API и вебхуки недоступны на тарифе «Старт». Перейдите на тариф
+              «Бизнес» или «Профи» в блоке «Тариф» ниже.
+            </p>
+          )}
           <p className="settings-hint">
             Партнёры-подрядчики получают заявки по API: заголовок <code>X-API-Key</code>,
             методы <code>GET/POST /api/v1/leads</code>, <code>PATCH /api/v1/leads/:id</code>.
@@ -140,7 +148,7 @@ export default function Settings() {
             />
             <button
               className="btn-primary"
-              disabled={busy || !hookUrl.trim()}
+              disabled={busy || !hookUrl.trim() || feats.api === false}
               onClick={() =>
                 run(async () => {
                   await api('/settings/webhooks', { method: 'POST', body: { url: hookUrl.trim() } });
@@ -183,6 +191,12 @@ export default function Settings() {
           <span className="card-title">Автоматизация</span>
         </div>
         <div className="settings-block">
+          {feats.automation === false && (
+            <p className="settings-hint">
+              Автоматизации недоступны на тарифе «Старт». Перейдите на тариф «Бизнес»
+              или «Профи» в блоке «Тариф» ниже.
+            </p>
+          )}
           <label className="integration-row">
             <span>
               <b>Автораспределение заявок</b>
@@ -193,7 +207,7 @@ export default function Settings() {
             <input
               type="checkbox"
               checked={data.automation?.autoAssign !== false}
-              disabled={busy}
+              disabled={busy || feats.automation === false}
               onChange={(e) =>
                 run(() =>
                   api('/settings/automation', {
@@ -215,7 +229,7 @@ export default function Settings() {
               className="input"
               style={{ width: 220 }}
               value={data.automation?.assignMode ?? 'round_robin'}
-              disabled={busy}
+              disabled={busy || feats.automation === false}
               onChange={(e) =>
                 run(() =>
                   api('/settings/automation', {
@@ -244,7 +258,7 @@ export default function Settings() {
               min="1"
               max="90"
               value={data.automation?.staleDays ?? 7}
-              disabled={busy}
+              disabled={busy || feats.automation === false}
               onChange={(e) =>
                 setData((d) => ({
                   ...d,
@@ -283,6 +297,25 @@ export default function Settings() {
                   {t.desc} ·{' '}
                   {t.storageMb >= 1024 ? `${t.storageMb / 1024} ГБ` : `${t.storageMb} МБ`} хранилища
                 </div>
+                <ul className="tariff-features">
+                  <li>
+                    {t.userLimit >= 999
+                      ? 'Сотрудники без ограничений'
+                      : `До ${t.userLimit} сотрудников (включая директора)`}
+                  </li>
+                  <li>{t.leadLimit ? `До ${t.leadLimit} заявок в месяц` : 'Заявки без лимита'}</li>
+                  {[
+                    ['app', 'Android-приложение'],
+                    ['push', 'Push-уведомления'],
+                    ['automation', 'Автоматизации'],
+                    ['api', 'Открытый API и вебхуки'],
+                    ['integrations', 'Интеграции'],
+                  ].map(([key, label]) => (
+                    <li key={key} className={t.features?.[key] ? 'yes' : 'no'}>
+                      {t.features?.[key] ? '✓' : '✗'} {label}
+                    </li>
+                  ))}
+                </ul>
                 {t.id !== data.tariff && (
                   <button
                     className="btn-primary"
@@ -301,6 +334,10 @@ export default function Settings() {
               <div className="usage-row">
                 <span>
                   Сотрудники: <b>{data.usage.users}</b> из {data.usage.usersLimit}
+                </span>
+                <span>
+                  Заявки в этом месяце: <b>{data.usage.leadsUsed}</b>
+                  {data.usage.leadsLimit ? ` из ${data.usage.leadsLimit}` : ' (без лимита)'}
                 </span>
                 <span>
                   Хранилище: <b>{data.usage.storageUsedMb} МБ</b> из{' '}
@@ -350,6 +387,12 @@ export default function Settings() {
           <span className="card-title">Интеграции</span>
         </div>
         <div className="settings-block">
+          {feats.integrations === false && (
+            <p className="settings-hint">
+              Интеграции недоступны на тарифе «Старт». Перейдите на тариф «Бизнес»
+              или «Профи» в блоке «Тариф» ниже.
+            </p>
+          )}
           <p className="settings-hint">
             Демо-подключение внешних сервисов: статусы хранятся у компании.
           </p>
@@ -367,7 +410,7 @@ export default function Settings() {
               <input
                 type="checkbox"
                 checked={!!data.integrations[key]}
-                disabled={busy}
+                disabled={busy || feats.integrations === false}
                 onChange={(e) =>
                   run(() =>
                     api('/settings/integrations', {

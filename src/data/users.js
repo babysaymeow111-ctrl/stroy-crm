@@ -6,7 +6,6 @@ export const ROLE_TITLES = {
   accounting: 'Бухгалтер',
   legal: 'Юрист',
   construction: 'Строитель',
-  quality: 'Специалист по качеству',
   supply: 'Отдел снабжения',
 };
 

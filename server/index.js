@@ -2096,7 +2096,6 @@ const MODULE_PRICES = {
   estimates: 300,
   purchases: 300,
   objects: 300,
-  quality: 200,
 };
 
 // занятое место в хранилище компании, байты (батч 7)

@@ -38,12 +38,7 @@ const icons = {
       <line x1="14" y1="8" x2="14" y2="4" />
     </>
   ),
-  quality: (
-    <>
-      <circle cx="12" cy="12" r="9" />
-      <polyline points="8 12 11 15 16 9" />
-    </>
-  ),
+
   estimates: (
     <>
       <rect x="4" y="2" width="16" height="20" rx="2" />

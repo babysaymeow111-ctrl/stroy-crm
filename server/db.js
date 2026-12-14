@@ -329,7 +329,7 @@ db.exec(`
 export { UPLOADS_DIR };
 
 // ---------- сид демо-данных (первый запуск) ----------
-const MODS = ['sales', 'legal', 'accounting', 'construction', 'quality', 'estimates', 'purchases', 'objects'];
+const MODS = ['sales', 'legal', 'accounting', 'construction', 'estimates', 'purchases', 'objects'];
 
 export function seedIfEmpty() {
   // сид выполняется только при первом запуске новой БД: после него создаётся

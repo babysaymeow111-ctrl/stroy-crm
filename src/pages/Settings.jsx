@@ -3,7 +3,7 @@ import { api, isNative, getApiBase, setApiBase } from '../api/client.js';
 import Icon from '../components/Icon.jsx';
 
 // Настройки компании для директора (этап 3 роадмапа):
-// открытый API + вебхуки, тарифы и биллинг, интеграции.
+// открытый API + вебхуки, тарифы и биллинг, личный ящик для заявок.
 export default function Settings() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -13,23 +13,7 @@ export default function Settings() {
   const native = isNative();
   const [serverUrl, setServerUrl] = useState(native ? getApiBase() : '');
   const [serverSaved, setServerSaved] = useState(false);
-  // форма почтового автосбора заявок
-  const [mi, setMi] = useState(null);
-  const [miResult, setMiResult] = useState('');
-
-  useEffect(() => {
-    if (data && !mi) {
-      setMi({
-        enabled: !!data.mailImport?.enabled,
-        imapHost: data.mailImport?.imapHost || '',
-        imapPort: data.mailImport?.imapPort || 993,
-        secure: data.mailImport?.secure !== false,
-        user: data.mailImport?.user || '',
-        pass: data.mailImport?.pass || '',
-        folder: data.mailImport?.folder || 'INBOX',
-      });
-    }
-  }, [data, mi]);
+  const [addrCopied, setAddrCopied] = useState(false);
 
   const reload = useCallback(async () => {
     try {
@@ -70,31 +54,13 @@ export default function Settings() {
     setTimeout(() => setCopied(false), 1500);
   };
 
-  const saveMail = () =>
-    run(() =>
-      api('/settings/mail-import', {
-        method: 'PATCH',
-        body: { ...mi, imapPort: Number(mi.imapPort) || 993 },
-      })
-    );
+  const toggleMail = (enabled) =>
+    run(() => api('/settings/mail-import', { method: 'PATCH', body: { enabled } }));
 
-  const checkMail = async () => {
-    setBusy(true);
-    setError('');
-    setMiResult('');
-    try {
-      const r = await api('/settings/mail-import/check', { method: 'POST' });
-      setMiResult(
-        r.ok
-          ? `Проверка завершена: писем просмотрено — ${r.checked}, заведено заявок — ${r.imported}${r.lastError ? `. ${r.lastError}` : ''}`
-          : `Ошибка: ${r.error}`
-      );
-      await reload();
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setBusy(false);
-    }
+  const copyAddress = () => {
+    navigator.clipboard?.writeText(data.mailInbox?.address || '');
+    setAddrCopied(true);
+    setTimeout(() => setAddrCopied(false), 1500);
   };
 
   const currentTariff = data.tariffs.find((t) => t.id === data.tariff);
@@ -106,7 +72,7 @@ export default function Settings() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Настройки компании</h1>
-          <p className="subtitle">API для партнёров, тариф, интеграции — этап 3 роадмапа</p>
+          <p className="subtitle">API для партнёров, тариф, личный ящик для заявок</p>
         </div>
       </div>
 
@@ -353,7 +319,7 @@ export default function Settings() {
                     ['push', 'Push-уведомления'],
                     ['automation', 'Автоматизации'],
                     ['api', 'Открытый API и вебхуки'],
-                    ['integrations', 'Интеграции'],
+                    ['mail', 'Личный ящик для заявок'],
                   ].map(([key, label]) => (
                     <li key={key} className={t.features?.[key] ? 'yes' : 'no'}>
                       {t.features?.[key] ? '✓' : '✗'} {label}
@@ -425,145 +391,77 @@ export default function Settings() {
         </div>
       </div>
 
-      {/* ---- Почта: автосбор заявок ---- */}
-      <div className="table-card" style={{ marginBottom: 20 }}>
-        <div className="table-head-bar">
-          <span className="card-title">Почта: автосбор заявок</span>
-          <button className="btn-secondary" disabled={busy} onClick={checkMail}>
-            Проверить сейчас
-          </button>
-        </div>
-        <div className="settings-block">
-          <p className="settings-hint">
-            Письма с заявками (например, из VK) автоматически заводятся в CRM: тема
-            и текст разбираются, телефон и клиент извлекаются, ответственный
-            назначается по правилам автораспределения. Ящик проверяется каждые 3 минуты.
-          </p>
-          {mi && (
-            <>
-              <label className="integration-row">
-                <span><b>Включить автосбор</b></span>
-                <input
-                  type="checkbox"
-                  checked={!!mi.enabled}
-                  disabled={busy}
-                  onChange={(e) => setMi({ ...mi, enabled: e.target.checked })}
-                />
-              </label>
-              <div className="integration-row">
-                <span>
-                  <b>Сервер IMAP</b>
-                  <span className="settings-hint"> — например, imap.mail.ru</span>
-                </span>
-                <input
-                  className="input"
-                  style={{ maxWidth: 240 }}
-                  placeholder="imap.mail.ru"
-                  value={mi.imapHost}
-                  disabled={busy}
-                  onChange={(e) => setMi({ ...mi, imapHost: e.target.value })}
-                />
-              </div>
-              <div className="integration-row">
-                <span>
-                  <b>Порт</b>
-                  <span className="settings-hint"> — обычно 993 (SSL)</span>
-                </span>
-                <input
-                  className="input"
-                  style={{ maxWidth: 120 }}
-                  type="number"
-                  value={mi.imapPort}
-                  disabled={busy}
-                  onChange={(e) => setMi({ ...mi, imapPort: e.target.value })}
-                />
-              </div>
-              <div className="integration-row">
-                <span>
-                  <b>Почта</b>
-                  <span className="settings-hint"> — адрес ящика, куда приходят заявки</span>
-                </span>
-                <input
-                  className="input"
-                  style={{ maxWidth: 240 }}
-                  placeholder="zayavki@company.ru"
-                  value={mi.user}
-                  disabled={busy}
-                  onChange={(e) => setMi({ ...mi, user: e.target.value })}
-                />
-              </div>
-              <div className="integration-row">
-                <span>
-                  <b>Пароль приложения</b>
-                  <span className="settings-hint"> — не пароль от почты, а «пароль приложения» (Mail.ru: Настройки → Аккаунт)</span>
-                </span>
-                <input
-                  className="input"
-                  style={{ maxWidth: 240 }}
-                  type="password"
-                  value={mi.pass}
-                  disabled={busy}
-                  onChange={(e) => setMi({ ...mi, pass: e.target.value })}
-                />
-              </div>
-              <div style={{ marginTop: 12 }}>
-                <button className="btn-primary" disabled={busy} onClick={saveMail}>
-                  Сохранить настройки почты
-                </button>
-              </div>
-            </>
-          )}
-          {miResult && <p className="settings-hint" style={{ marginTop: 8 }}>{miResult}</p>}
-          {data.mailImportState?.last_check && (
-            <p className="settings-hint">
-              Последняя проверка: {new Date(data.mailImportState.last_check).toLocaleString('ru-RU')}; всего заведено заявок: {data.mailImportState.imported_total}
-              {data.mailImportState.last_error ? `; ошибка: ${data.mailImportState.last_error}` : ''}
-            </p>
-          )}
-        </div>
-      </div>
-
-      {/* ---- Интеграции ---- */}
+      {/* ---- Почта: личный ящик для заявок ---- */}
       <div className="table-card">
         <div className="table-head-bar">
-          <span className="card-title">Интеграции</span>
+          <span className="card-title">Почта: личный ящик для заявок</span>
         </div>
         <div className="settings-block">
-          {feats.integrations === false && (
+          {feats.mail === false ? (
             <p className="settings-hint">
-              Интеграции доступны на тарифе «Профи». Перейдите на тариф «Профи»
-              в блоке «Тариф» ниже.
+              Личный ящик для приёма заявок доступен на тарифе «Профи». Перейдите
+              на тариф «Профи» в блоке «Тариф» ниже.
             </p>
+          ) : (
+            <>
+              <p className="settings-hint">
+                У компании есть свой адрес для приёма заявок. Настройте на своей
+                почте переадресацию писем с заявок (например, из VK) на этот адрес —
+                письма будут автоматически заводиться в CRM: тема и текст разбираются,
+                клиент и телефон извлекаются, ответственный назначается по правилам
+                автораспределения. Ящик только принимает письма, отправка не нужна.
+              </p>
+              <div className="integration-row">
+                <span>
+                  <b>Адрес ящика</b>
+                  <span className="settings-hint"> — переадресуйте на него письма с заявками</span>
+                </span>
+                <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <code style={{ fontSize: 14 }}>{data.mailInbox?.address}</code>
+                  <button className="btn-secondary" disabled={busy} onClick={copyAddress}>
+                    {addrCopied ? 'Скопировано' : 'Копировать'}
+                  </button>
+                </span>
+              </div>
+              <label className="integration-row">
+                <span>
+                  <b>Принимать письма и создавать заявки</b>
+                  <span className="settings-hint"> — выключите, если заявки временно не нужны</span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={!!data.mailInbox?.enabled}
+                  disabled={busy}
+                  onChange={(e) => toggleMail(e.target.checked)}
+                />
+              </label>
+              {data.mailInbox?.logs?.length > 0 && (
+                <>
+                  <h4 className="settings-subtitle" style={{ marginTop: 14 }}>Последние письма</h4>
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>Когда</th>
+                        <th>От кого</th>
+                        <th>Тема</th>
+                        <th>Результат</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.mailInbox.logs.map((l, i) => (
+                        <tr key={i}>
+                          <td>{new Date(l.createdAt).toLocaleString('ru-RU')}</td>
+                          <td>{l.from || '—'}</td>
+                          <td>{l.subject || '—'}</td>
+                          <td>{l.status}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </>
+              )}
+            </>
           )}
-          <p className="settings-hint">
-            Демо-подключение внешних сервисов: статусы хранятся у компании.
-          </p>
-          {[
-            ['phone', 'Телефония', 'Запись входящих звонков и привязка к заявкам'],
-            ['email', 'E-mail-переписка', 'Письма клиентов автоматически падают в обсуждение заявки'],
-            ['oneC', '1С', 'Счета и оплаты из бухгалтерии'],
-            ['esign', 'Электронная подпись', 'Подписание договоров и актов онлайн'],
-          ].map(([key, title, desc]) => (
-            <label key={key} className="integration-row">
-              <span>
-                <b>{title}</b>
-                <span className="settings-hint"> — {desc}</span>
-              </span>
-              <input
-                type="checkbox"
-                checked={!!data.integrations[key]}
-                disabled={busy || feats.integrations === false}
-                onChange={(e) =>
-                  run(() =>
-                    api('/settings/integrations', {
-                      method: 'PATCH',
-                      body: { [key]: e.target.checked },
-                    })
-                  )
-                }
-              />
-            </label>
-          ))}
         </div>
       </div>
     </>

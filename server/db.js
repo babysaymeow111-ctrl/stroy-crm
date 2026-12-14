@@ -326,7 +326,7 @@ db.exec(`
   }
 }
 
-// миграция: почтовый автосбор заявок (письма из VK и других источников)
+// миграция: почтовый автосбор заявок (личный ящик компании, приём по SMTP)
 {
   const cols = db.prepare(`PRAGMA table_info(companies)`).all();
   if (!cols.some((c) => c.name === 'mail_import')) {
@@ -334,12 +334,22 @@ db.exec(`
     console.log('[db] migration: companies.mail_import');
   }
   db.exec(`
-    CREATE TABLE IF NOT EXISTS mail_import_state (
-      company_id TEXT PRIMARY KEY,
-      last_uid INTEGER NOT NULL DEFAULT 0,
-      last_check TEXT NOT NULL DEFAULT '',
-      last_error TEXT NOT NULL DEFAULT '',
-      imported_total INTEGER NOT NULL DEFAULT 0
+    CREATE TABLE IF NOT EXISTS mail_inbox (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL,
+      address TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL DEFAULT ''
+    )
+  `);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS mail_inbox_log (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL DEFAULT '',
+      from_addr TEXT NOT NULL DEFAULT '',
+      subject TEXT NOT NULL DEFAULT '',
+      lead_id TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT ''
     )
   `);
 }

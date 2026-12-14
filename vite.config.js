@@ -6,9 +6,9 @@ export default defineConfig({
   server: {
     // доступ из локальной сети (коллеги заходят по IP этого компьютера)
     host: true,
-    // все запросы /api уходят на Express-сервер (порт 3001)
+    // все запросы /api уходят на Express-сервер (продакшн-порт 80)
     proxy: {
-      '/api': 'http://localhost:3001',
+      '/api': 'http://localhost',
     },
     watch: {
       // временные файлы синхронизатора/git роняют watcher на Windows (EBUSY)

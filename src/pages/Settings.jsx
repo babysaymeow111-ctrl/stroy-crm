@@ -13,6 +13,23 @@ export default function Settings() {
   const native = isNative();
   const [serverUrl, setServerUrl] = useState(native ? getApiBase() : '');
   const [serverSaved, setServerSaved] = useState(false);
+  // форма почтового автосбора заявок
+  const [mi, setMi] = useState(null);
+  const [miResult, setMiResult] = useState('');
+
+  useEffect(() => {
+    if (data && !mi) {
+      setMi({
+        enabled: !!data.mailImport?.enabled,
+        imapHost: data.mailImport?.imapHost || '',
+        imapPort: data.mailImport?.imapPort || 993,
+        secure: data.mailImport?.secure !== false,
+        user: data.mailImport?.user || '',
+        pass: data.mailImport?.pass || '',
+        folder: data.mailImport?.folder || 'INBOX',
+      });
+    }
+  }, [data, mi]);
 
   const reload = useCallback(async () => {
     try {
@@ -51,6 +68,33 @@ export default function Settings() {
     navigator.clipboard?.writeText(data.apiToken);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
+  };
+
+  const saveMail = () =>
+    run(() =>
+      api('/settings/mail-import', {
+        method: 'PATCH',
+        body: { ...mi, imapPort: Number(mi.imapPort) || 993 },
+      })
+    );
+
+  const checkMail = async () => {
+    setBusy(true);
+    setError('');
+    setMiResult('');
+    try {
+      const r = await api('/settings/mail-import/check', { method: 'POST' });
+      setMiResult(
+        r.ok
+          ? `Проверка завершена: писем просмотрено — ${r.checked}, заведено заявок — ${r.imported}${r.lastError ? `. ${r.lastError}` : ''}`
+          : `Ошибка: ${r.error}`
+      );
+      await reload();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const currentTariff = data.tariffs.find((t) => t.id === data.tariff);
@@ -123,8 +167,8 @@ export default function Settings() {
         <div className="settings-block">
           {feats.api === false && (
             <p className="settings-hint">
-              Открытый API и вебхуки недоступны на тарифе «Старт». Перейдите на тариф
-              «Бизнес» или «Профи» в блоке «Тариф» ниже.
+              Открытый API и вебхуки доступны на тарифе «Профи». Перейдите на тариф
+              «Профи» в блоке «Тариф» ниже.
             </p>
           )}
           <p className="settings-hint">
@@ -381,6 +425,104 @@ export default function Settings() {
         </div>
       </div>
 
+      {/* ---- Почта: автосбор заявок ---- */}
+      <div className="table-card" style={{ marginBottom: 20 }}>
+        <div className="table-head-bar">
+          <span className="card-title">Почта: автосбор заявок</span>
+          <button className="btn-secondary" disabled={busy} onClick={checkMail}>
+            Проверить сейчас
+          </button>
+        </div>
+        <div className="settings-block">
+          <p className="settings-hint">
+            Письма с заявками (например, из VK) автоматически заводятся в CRM: тема
+            и текст разбираются, телефон и клиент извлекаются, ответственный
+            назначается по правилам автораспределения. Ящик проверяется каждые 3 минуты.
+          </p>
+          {mi && (
+            <>
+              <label className="integration-row">
+                <span><b>Включить автосбор</b></span>
+                <input
+                  type="checkbox"
+                  checked={!!mi.enabled}
+                  disabled={busy}
+                  onChange={(e) => setMi({ ...mi, enabled: e.target.checked })}
+                />
+              </label>
+              <div className="integration-row">
+                <span>
+                  <b>Сервер IMAP</b>
+                  <span className="settings-hint"> — например, imap.mail.ru</span>
+                </span>
+                <input
+                  className="input"
+                  style={{ maxWidth: 240 }}
+                  placeholder="imap.mail.ru"
+                  value={mi.imapHost}
+                  disabled={busy}
+                  onChange={(e) => setMi({ ...mi, imapHost: e.target.value })}
+                />
+              </div>
+              <div className="integration-row">
+                <span>
+                  <b>Порт</b>
+                  <span className="settings-hint"> — обычно 993 (SSL)</span>
+                </span>
+                <input
+                  className="input"
+                  style={{ maxWidth: 120 }}
+                  type="number"
+                  value={mi.imapPort}
+                  disabled={busy}
+                  onChange={(e) => setMi({ ...mi, imapPort: e.target.value })}
+                />
+              </div>
+              <div className="integration-row">
+                <span>
+                  <b>Почта</b>
+                  <span className="settings-hint"> — адрес ящика, куда приходят заявки</span>
+                </span>
+                <input
+                  className="input"
+                  style={{ maxWidth: 240 }}
+                  placeholder="zayavki@company.ru"
+                  value={mi.user}
+                  disabled={busy}
+                  onChange={(e) => setMi({ ...mi, user: e.target.value })}
+                />
+              </div>
+              <div className="integration-row">
+                <span>
+                  <b>Пароль приложения</b>
+                  <span className="settings-hint"> — не пароль от почты, а «пароль приложения» (Mail.ru: Настройки → Аккаунт)</span>
+                </span>
+                <input
+                  className="input"
+                  style={{ maxWidth: 240 }}
+                  type="password"
+                  value={mi.pass}
+                  disabled={busy}
+                  onChange={(e) => setMi({ ...mi, pass: e.target.value })}
+                />
+              </div>
+              <div style={{ marginTop: 12 }}>
+                <button className="btn-primary" disabled={busy} onClick={saveMail}>
+                  Сохранить настройки почты
+                </button>
+              </div>
+            </>
+          )}
+          {miResult && <p className="settings-hint" style={{ marginTop: 8 }}>{miResult}</p>}
+          {data.mailImportState?.last_check && (
+            <p className="settings-hint">
+              Последняя проверка: {new Date(data.mailImportState.last_check).toLocaleString('ru-RU')}; всего заведено заявок: {data.mailImportState.imported_total}
+              {data.mailImportState.last_error ? `; ошибка: ${data.mailImportState.last_error}` : ''}
+            </p>
+          )}
+        </div>
+      </div>
+
       {/* ---- Интеграции ---- */}
       <div className="table-card">
         <div className="table-head-bar">
@@ -389,8 +531,8 @@ export default function Settings() {
         <div className="settings-block">
           {feats.integrations === false && (
             <p className="settings-hint">
-              Интеграции недоступны на тарифе «Старт». Перейдите на тариф «Бизнес»
-              или «Профи» в блоке «Тариф» ниже.
+              Интеграции доступны на тарифе «Профи». Перейдите на тариф «Профи»
+              в блоке «Тариф» ниже.
             </p>
           )}
           <p className="settings-hint">

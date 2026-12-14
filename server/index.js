@@ -10,6 +10,8 @@ import { execFile } from 'node:child_process';
 import { createSign } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { db, seedIfEmpty, UPLOADS_DIR } from './db.js';
+import { ImapFlow } from 'imapflow';
+import { simpleParser } from 'mailparser';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -2131,7 +2133,7 @@ const TARIFS = {
   },
   business: {
     title: 'Бизнес', price: 4990, userLimit: 10, storageMb: 10240, leadLimit: null,
-    features: { app: true, push: false, automation: true, api: true, integrations: true },
+    features: { app: true, push: false, automation: true, api: false, integrations: false },
     desc: 'До 10 сотрудников, Android-приложение (без push-уведомлений) и автоматизации',
   },
   enterprise: {
@@ -2243,6 +2245,8 @@ app.get('/api/settings', auth, (req, res) => {
     webhooks: webhooks.map((w) => ({ id: w.id, url: w.url, events: w.events, active: !!w.is_active })),
     invoices: invoices.map((i) => ({ id: i.id, period: i.period, tariff: i.tariff, amount: i.amount, status: i.status, createdAt: i.created_at })),
     automation: getAutomation(req.company),
+    mailImport: getMailImport(req.company),
+    mailImportState: mailState(req.company.id),
   });
 });
 
@@ -2277,7 +2281,7 @@ app.patch('/api/settings/automation', auth, (req, res) => {
 app.post('/api/settings/api-token/regenerate', auth, (req, res) => {
   if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
   if (!tarFeatures(req.company).api) {
-    return res.status(403).json({ error: 'Открытый API недоступен на тарифе «Старт». Перейдите на тариф «Бизнес».' });
+    return res.status(403).json({ error: 'Открытый API недоступен на тарифах «Старт» и «Бизнес». Перейдите на тариф «Профи».' });
   }
   const token = 'scrm_' + crypto.randomUUID().replace(/-/g, '');
   db.prepare(
@@ -2317,7 +2321,7 @@ app.post('/api/settings/webhooks/:id/test', auth, (req, res) => {
 app.patch('/api/settings/integrations', auth, (req, res) => {
   if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
   if (!tarFeatures(req.company).integrations) {
-    return res.status(403).json({ error: 'Интеграции недоступны на тарифе «Старт». Перейдите на тариф «Бизнес».' });
+    return res.status(403).json({ error: 'Интеграции недоступны на тарифах «Старт» и «Бизнес». Перейдите на тариф «Профи».' });
   }
   let cur = {};
   try { cur = JSON.parse(req.company.integrations || '{}'); } catch { cur = {}; }
@@ -2329,6 +2333,183 @@ app.patch('/api/settings/integrations', auth, (req, res) => {
     .run(JSON.stringify(cur), req.company.id);
   audit(req.company.id, req.user.name, null, 'settings.integrations', JSON.stringify(cur));
   res.json({ integrations: cur });
+});
+
+// ---------- почтовый автосбор заявок: письма из VK и других источников ----------
+
+const getMailImport = (company) => {
+  try { return JSON.parse(company.mail_import || '{}'); } catch { return {}; }
+};
+
+const mailState = (companyId) => {
+  let row = null;
+  try {
+    row = db.prepare('SELECT * FROM mail_import_state WHERE company_id = ?').get(companyId);
+  } catch { /* нет таблицы */ }
+  return row || { company_id: companyId, last_uid: 0, last_check: '', last_error: '', imported_total: 0 };
+};
+
+const stripHtml = (html) =>
+  String(html || '')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|tr|h\d)>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\s*\n\s*/g, '\n')
+    .trim();
+
+// создать заявку из разобранного письма (владелец — автораспределение или директор)
+function createLeadFromMail(company, draft, sourceInfo) {
+  const q = leadQuota(company);
+  if (q.limit && q.used >= q.limit) return { skipped: 'quota' };
+  const auto = getAutomation(company);
+  let owner = 'director';
+  if (tarFeatures(company).automation && auto.autoAssign !== false) {
+    owner = pickSalesByMode(company.id, auto.assignMode) || owner;
+  }
+  if (!db.prepare('SELECT 1 AS x FROM users WHERE company_id = ? AND username = ?').get(company.id, owner)) {
+    const any = db
+      .prepare("SELECT username FROM users WHERE company_id = ? ORDER BY (role = 'director') DESC, created_at LIMIT 1")
+      .get(company.id);
+    if (any) owner = any.username;
+  }
+  const now = new Date().toISOString();
+  const id = crypto.randomUUID();
+  const title = String(draft.title || sourceInfo.subject || 'Заявка из письма').slice(0, 120);
+  const comment = [
+    draft.comment,
+    `Источник: письмо${sourceInfo.from ? ` (${sourceInfo.from})` : ''}`,
+  ].filter(Boolean).join('\n').slice(0, 500);
+  db.prepare(
+    `INSERT INTO leads (id, company_id, owner, title, client, phone, object, comment, status, deadline, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', '', ?, ?)`
+  ).run(id, company.id, owner, title, draft.client || '', draft.phone || '', draft.object || '', comment, now, now);
+  audit(company.id, 'Почтовый импорт', id, 'lead.created', `из письма: ${title}`);
+  const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(id);
+  fireWebhooks(company.id, 'lead.created', { id, title });
+  runAutomationRules(company.id, 'lead.created', lead);
+  // уведомляем ответственного и директоров
+  const targets = new Set([owner]);
+  for (const u of db.prepare(`SELECT username FROM users WHERE company_id = ? AND role = 'director'`).all(company.id)) {
+    targets.add(u.username);
+  }
+  for (const t of targets) {
+    notify(company.id, t, id, `Новая заявка из письма: «${title}»`);
+  }
+  return { id };
+}
+
+// проверить ящик компании и завести заявки из новых писем
+async function importMailsForCompany(company) {
+  const cfg = getMailImport(company);
+  if (!cfg.enabled || !cfg.imapHost || !cfg.user) {
+    return { ok: false, error: 'Почта не настроена: включите автосбор и укажите сервер, логин и пароль' };
+  }
+  const state = mailState(company.id);
+  const client = new ImapFlow({
+    host: String(cfg.imapHost),
+    port: Number(cfg.imapPort) || 993,
+    secure: cfg.secure !== false,
+    auth: { user: String(cfg.user), pass: String(cfg.pass || '') },
+    logger: false,
+    socketTimeout: 30000,
+    greetingTimeout: 15000,
+  });
+  let imported = 0, checked = 0, skipped = 0;
+  let lastProcessedUid = state.last_uid;
+  let lastError = '';
+  try {
+    await client.connect();
+    await client.mailboxOpen(String(cfg.folder || 'INBOX'));
+    let uids = [];
+    if (state.last_uid > 0) {
+      uids = await client.search({ uid: `${state.last_uid + 1}:*` });
+    } else {
+      // первый запуск: не засыпаем CRM сотнями старых писем — берём последние 50
+      const all = await client.search({ all: true });
+      uids = all.slice(-50);
+    }
+    for await (const msg of client.fetch(uids, { uid: true, source: true })) {
+      checked++;
+      const uid = msg.uid;
+      try {
+        const parsed = await simpleParser(msg.source);
+        const text = [
+          parsed.subject || '',
+          typeof parsed.text === 'string' ? parsed.text : '',
+          parsed.html ? stripHtml(parsed.html) : '',
+        ].join('\n').replace(/\n{3,}/g, '\n\n').trim();
+        const draft = parseQuickText(text);
+        const from = parsed.from?.value?.[0]?.address || '';
+        if (draft.title || draft.client || draft.phone) {
+          const r = createLeadFromMail(company, draft, { subject: parsed.subject || '', from });
+          if (r.skipped === 'quota') {
+            lastError = `Лимит заявок тарифа «${tariffOf(company).title}» исчерпан — оставшиеся письма будут разобраны при следующей проверке`;
+            break; // курсор не сдвигаем: письма обработаются позже
+          }
+          imported++;
+        } else {
+          skipped++;
+        }
+      } catch (e) {
+        lastError = `Письмо UID ${uid}: ${e.message}`;
+      }
+      lastProcessedUid = Math.max(lastProcessedUid, uid);
+    }
+    db.prepare(
+      `INSERT INTO mail_import_state (company_id, last_uid, last_check, last_error, imported_total)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(company_id) DO UPDATE SET
+         last_uid = excluded.last_uid,
+         last_check = excluded.last_check,
+         last_error = excluded.last_error,
+         imported_total = mail_import_state.imported_total + excluded.imported_total`
+    ).run(company.id, lastProcessedUid, new Date().toISOString(), lastError, imported);
+    try { await client.logout(); } catch { /* уже закрыт */ }
+  } catch (e) {
+    // imapflow прячет ответ сервера за «Command failed» — берём подробность из e.response
+    lastError = e.response ? String(e.response).replace(/^\d+\s+(NO|BAD)\s*/i, '') : e.message;
+    db.prepare(
+      `INSERT INTO mail_import_state (company_id, last_uid, last_check, last_error, imported_total)
+       VALUES (?, ?, ?, ?, 0)
+       ON CONFLICT(company_id) DO UPDATE SET
+         last_check = excluded.last_check,
+         last_error = excluded.last_error`
+    ).run(company.id, state.last_uid, new Date().toISOString(), lastError);
+    try { await client.logout(); } catch { /* уже закрыт */ }
+    return { ok: false, error: lastError };
+  }
+  return { ok: true, checked, imported, skipped, lastError };
+}
+
+app.patch('/api/settings/mail-import', auth, (req, res) => {
+  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  const b = req.body || {};
+  const cur = getMailImport(req.company);
+  if (b.enabled !== undefined) cur.enabled = !!b.enabled;
+  if (b.imapHost !== undefined) cur.imapHost = String(b.imapHost).trim();
+  if (b.imapPort !== undefined) cur.imapPort = Number(b.imapPort) || 993;
+  if (b.secure !== undefined) cur.secure = !!b.secure;
+  if (b.user !== undefined) cur.user = String(b.user).trim();
+  if (b.pass !== undefined) cur.pass = String(b.pass);
+  if (b.folder !== undefined) cur.folder = String(b.folder).trim() || 'INBOX';
+  db.prepare('UPDATE companies SET mail_import = ? WHERE id = ?')
+    .run(JSON.stringify(cur), req.company.id);
+  audit(req.company.id, req.user.name, null, 'settings.mail_import', JSON.stringify({ ...cur, pass: cur.pass ? '•••' : '' }));
+  res.json({ mailImport: cur });
+});
+
+app.post('/api/settings/mail-import/check', auth, async (req, res) => {
+  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  try {
+    res.json(await importMailsForCompany(req.company));
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
 });
 
 app.post('/api/settings/tariff', auth, (req, res) => {
@@ -2758,9 +2939,43 @@ function scanStale() {
 setInterval(scanStale, 60 * 60 * 1000);
 scanStale();
 
+// почтовый автосбор: каждые 3 минуты проверяем ящики компаний с включённым импортом
+async function pollMailImports() {
+  let companies = [];
+  try {
+    companies = db.prepare(`SELECT * FROM companies WHERE mail_import LIKE '%"enabled":true%'`).all();
+  } catch { /* нет колонки */ }
+  for (const c of companies) {
+    try {
+      const r = await importMailsForCompany(c);
+      if (!r.ok) {
+        if (r.error && !/не настроена/i.test(r.error)) console.log(`[mail] ${c.name}: ${r.error}`);
+      } else if (r.imported) {
+        console.log(`[mail] ${c.name}: заведено заявок из писем — ${r.imported}`);
+      }
+    } catch (e) {
+      console.log(`[mail] ${c.name}: ${e.message}`);
+    }
+  }
+}
+setInterval(pollMailImports, 3 * 60 * 1000);
+setTimeout(pollMailImports, 20 * 1000);
+
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`[stroycrm] API на http://localhost:${PORT}`);
 });
+
+// HTTP на 80 порту: доступ по http://localhost и http://<ip> без порта,
+// помимо домена https://stroycrm-pro.ru. Если порт занят — не падаем.
+{
+  const { createServer } = await import('node:http');
+  const httpServer = createServer(app).listen(80, '0.0.0.0', () => {
+    console.log('[stroycrm] HTTP на порту 80 (http://localhost)');
+  });
+  httpServer.on('error', (e) => {
+    console.log(`[stroycrm] порт 80 не поднят: ${e.message}`);
+  });
+}
 
 // HTTPS: если сертификат выпущен (win-acme + Let's Encrypt), поднимаем 443
 {

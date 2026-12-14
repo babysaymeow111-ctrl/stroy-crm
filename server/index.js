@@ -46,6 +46,22 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '4mb' }));
 
+// ---------- HTTPS / Let's Encrypt ----------
+// файлы HTTP-01 челленджей win-acme (валидация webdir), отдаём через Express
+const ACME_DIR = join(__dirname, '..', '..', 'tools', 'certs', 'acme');
+app.use('/.well-known/acme-challenge', express.static(ACME_DIR));
+// редирект http → https только для боевого домена и только незащищённых запросов
+// (localhost и IP остаются на http; на https уже пришшедшем — не трогаем)
+app.use((req, res, next) => {
+  const host = (req.headers.host || '').split(':')[0];
+  const secure = req.socket?.encrypted === true;
+  if (!secure && (host === 'stroycrm-pro.ru' || host === 'www.stroycrm-pro.ru')
+      && !req.path.startsWith('/.well-known/')) {
+    return res.redirect(301, `https://${host}${req.originalUrl}`);
+  }
+  next();
+});
+
 // ---------- утилиты ----------
 const publicUser = (u) => ({
   id: u.id, companyId: u.company_id, name: u.name, username: u.username, role: u.role,
@@ -2615,3 +2631,16 @@ scanStale();
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`[stroycrm] API на http://localhost:${PORT}`);
 });
+
+// HTTPS: если сертификат выпущен (win-acme + Let's Encrypt), поднимаем 443
+{
+  const CERT_PEM = join(__dirname, '..', '..', 'tools', 'certs', 'stroycrm-pro.ru-fullchain.crt');
+  const KEY_PEM = join(__dirname, '..', '..', 'tools', 'certs', 'stroycrm-pro.ru.key');
+  if (existsSync(CERT_PEM) && existsSync(KEY_PEM)) {
+    const { createServer } = await import('node:https');
+    createServer({ cert: readFileSync(CERT_PEM), key: readFileSync(KEY_PEM) }, app)
+      .listen(443, '0.0.0.0', () => {
+        console.log('[stroycrm] HTTPS на порту 443 (сертификат Let\'s Encrypt)');
+      });
+  }
+}

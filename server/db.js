@@ -1,7 +1,7 @@
 // База данных СтройCRM: SQLite (node:sqlite, встроен в Node 22+).
 // Схема мультикомпаннийная: companies → users → leads → documents, плюс audit_log.
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync, existsSync } from 'node:fs';
+import { mkdirSync, existsSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import bcrypt from 'bcryptjs';
@@ -332,8 +332,12 @@ export { UPLOADS_DIR };
 const MODS = ['sales', 'legal', 'accounting', 'construction', 'quality', 'estimates', 'purchases', 'objects'];
 
 export function seedIfEmpty() {
+  // сид выполняется только при первом запуске новой БД: после него создаётся
+  // маркерный файл, чтобы очистка компаний не приводила к повторному сиду
+  const marker = join(DATA_DIR, '.seeded');
+  if (existsSync(marker)) return;
   const row = db.prepare('SELECT COUNT(*) AS n FROM companies').get();
-  if (row.n > 0) return;
+  if (row.n > 0) { writeFileSync(marker, new Date().toISOString()); return; }
 
   const now = new Date().toISOString();
   const companyId = crypto.randomUUID();
@@ -365,4 +369,5 @@ export function seedIfEmpty() {
   );
 
   console.log('[db] seeded demo company СтройГрупп');
+  writeFileSync(marker, new Date().toISOString());
 }

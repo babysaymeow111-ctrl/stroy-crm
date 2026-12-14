@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useAuth } from '../auth/AuthContext.jsx';
-import { api, isNative, getApiBase, setApiBase } from '../api/client.js';
+import { isNative, getApiBase, setApiBase } from '../api/client.js';
 
 export default function Login({ onRegister }) {
   const { companies, login } = useAuth();
@@ -8,18 +8,8 @@ export default function Login({ onRegister }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [demoAccounts, setDemoAccounts] = useState([]);
   const native = isNative();
   const [serverUrl, setServerUrl] = useState(() => (native ? getApiBase() : ''));
-
-  // подсказка только пока в компании остались демо-аккаунты с demo123
-  useEffect(() => {
-    setDemoAccounts([]);
-    if (!companyId) return;
-    api(`/companies/${companyId}/demo-accounts`)
-      .then(setDemoAccounts)
-      .catch(() => {});
-  }, [companyId]);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -122,19 +112,6 @@ export default function Login({ onRegister }) {
         <button type="submit" className="btn-primary">
           Войти
         </button>
-
-        {demoAccounts.length > 0 && (
-          <div className="login-hint">
-            <div>
-              Демо-аккаунты (пароль у всех <b>demo123</b>):
-            </div>
-            {demoAccounts.map((u) => (
-              <code key={u.username}>
-                {u.username} — {u.name}
-              </code>
-            ))}
-          </div>
-        )}
 
         {onRegister && (
           <button type="button" className="link-btn" onClick={onRegister}>

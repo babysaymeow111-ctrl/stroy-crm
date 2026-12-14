@@ -363,10 +363,10 @@ app.post('/api/leads', auth, (req, res) => {
   const id = crypto.randomUUID();
   let owner = req.user.role === 'director' && b.owner ? b.owner : req.user.username;
   // автораспределение (роадмап 2.0): директор создаёт заявку без ответственного —
-  // назначаем наименее загруженного продавца
+  // распределяем между продавцами по очереди
   const auto = getAutomation(req.company);
   if (req.user.role === 'director' && auto.autoAssign !== false && !b.owner) {
-    const pick = pickLeastLoadedSales(req.company.id);
+    const pick = pickNextSales(req.company.id);
     if (pick) owner = pick;
   }
   db.prepare(
@@ -2178,7 +2178,10 @@ app.patch('/api/settings/automation', auth, (req, res) => {
   if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
   const b = req.body || {};
   const cur = getAutomation(req.company);
+  let raw = {};
+  try { raw = JSON.parse(req.company.automation || '{}'); } catch { raw = {}; }
   const next = {
+    ...raw, // сохраняем служебные поля (например rrIndex — курсор очереди)
     autoAssign: b.autoAssign !== undefined ? !!b.autoAssign : cur.autoAssign,
     staleDays:
       b.staleDays !== undefined && Number(b.staleDays) > 0
@@ -2280,23 +2283,31 @@ function getAutomation(company) {
   };
 }
 
-// продавец с наименьшим числом активных заявок
-function pickLeastLoadedSales(companyId) {
+// распределение между продавцами по очереди (round-robin):
+// каждый новый автозаявка уходит следующему продавцу по списку.
+// Курсор rrIndex хранится в настройках компании, чтобы пережил перезапуск.
+function pickNextSales(companyId) {
   const rows = db.prepare(
-    `SELECT u.username,
-            (SELECT COUNT(*) FROM leads l
-              WHERE l.owner = u.username AND l.company_id = ?
-                AND l.status NOT IN ('done', 'lost')) AS n
-       FROM users u
-      WHERE u.company_id = ? AND u.role = 'sales'
-      ORDER BY n ASC, u.name ASC`
-  ).all(companyId, companyId);
-  return rows.length ? rows[0].username : null;
+    `SELECT username FROM users WHERE company_id = ? AND role = 'sales' ORDER BY username ASC`
+  ).all(companyId);
+  if (!rows.length) return null;
+  let a = {};
+  try {
+    a = JSON.parse(
+      db.prepare('SELECT automation FROM companies WHERE id = ?').get(companyId)?.automation || '{}'
+    );
+  } catch { a = {}; }
+  const idx = Number.isFinite(Number(a.rrIndex)) ? Number(a.rrIndex) : 0;
+  const pick = rows[idx % rows.length].username;
+  a.rrIndex = (idx + 1) % 1000000;
+  db.prepare('UPDATE companies SET automation = ? WHERE id = ?')
+    .run(JSON.stringify(a), companyId);
+  return pick;
 }
 
 // движок правил автоматизации: «когда событие → делать действие» (роадмап 2.0)
 // события: lead.created, lead.status_changed, lead.stale
-// действия: notify (owner | director | username), assign (username | least_loaded), set_status
+// действия: notify (owner | director | username), assign (username | round_robin), set_status
 function runAutomationRules(companyId, event, lead, prevStatus = '') {
   let rules;
   try {
@@ -2325,10 +2336,11 @@ function runAutomationRules(companyId, event, lead, prevStatus = '') {
             `Правило «${r.name}»: заявка «${lead.title}» — сработало правило автоматизации`);
         }
       } else if (r.action_type === 'assign') {
+        // 'round_robin' (и старый 'least_loaded') — раздать по очереди продавцам
         const pick =
-          r.action_value && r.action_value !== 'least_loaded'
+          r.action_value && r.action_value !== 'least_loaded' && r.action_value !== 'round_robin'
             ? r.action_value
-            : pickLeastLoadedSales(companyId);
+            : pickNextSales(companyId);
         if (pick && pick !== lead.owner) {
           db.prepare('UPDATE leads SET owner = ?, updated_at = ? WHERE id = ?')
             .run(pick, new Date().toISOString(), lead.id);
@@ -2369,8 +2381,8 @@ const AUTOMATION_PRESETS = [
   },
   {
     id: 'stale_reassign',
-    title: 'Замолчала → передать наименее загруженному',
-    rule: { name: 'Замолчала → перегруппировать', event: 'lead.stale', fromStatus: '', toStatus: '', actionType: 'assign', actionValue: 'least_loaded' },
+    title: 'Замолчала → передать по очереди другому продавцу',
+    rule: { name: 'Замолчала → перегруппировать', event: 'lead.stale', fromStatus: '', toStatus: '', actionType: 'assign', actionValue: 'round_robin' },
   },
 ];
 

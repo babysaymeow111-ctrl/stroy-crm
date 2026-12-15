@@ -14,6 +14,7 @@ export default function Settings() {
   const [serverUrl, setServerUrl] = useState(native ? getApiBase() : '');
   const [serverSaved, setServerSaved] = useState(false);
   const [addrCopied, setAddrCopied] = useState(false);
+  const [mailDetail, setMailDetail] = useState(null);
 
   const reload = useCallback(async () => {
     try {
@@ -61,6 +62,14 @@ export default function Settings() {
     navigator.clipboard?.writeText(data.mailInbox?.address || '');
     setAddrCopied(true);
     setTimeout(() => setAddrCopied(false), 1500);
+  };
+
+  const openMail = async (id) => {
+    try {
+      setMailDetail(await api('/settings/mail-inbox/' + id));
+    } catch (e) {
+      setError(e.message);
+    }
   };
 
   const currentTariff = data.tariffs.find((t) => t.id === data.tariff);
@@ -438,6 +447,7 @@ export default function Settings() {
               {data.mailInbox?.logs?.length > 0 && (
                 <>
                   <h4 className="settings-subtitle" style={{ marginTop: 14 }}>Последние письма</h4>
+                  <p className="settings-hint">Нажмите на письмо, чтобы открыть его текст.</p>
                   <table className="table">
                     <thead>
                       <tr>
@@ -448,8 +458,13 @@ export default function Settings() {
                       </tr>
                     </thead>
                     <tbody>
-                      {data.mailInbox.logs.map((l, i) => (
-                        <tr key={i}>
+                      {data.mailInbox.logs.map((l) => (
+                        <tr
+                          key={l.id}
+                          style={{ cursor: 'pointer' }}
+                          onClick={() => openMail(l.id)}
+                          title="Открыть письмо"
+                        >
                           <td>{new Date(l.createdAt).toLocaleString('ru-RU')}</td>
                           <td>{l.from || '—'}</td>
                           <td>{l.subject || '—'}</td>
@@ -464,6 +479,46 @@ export default function Settings() {
           )}
         </div>
       </div>
+
+      {mailDetail && (
+        <div
+          className="modal-backdrop"
+          style={{ zIndex: 1500 }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMailDetail(null);
+          }}
+        >
+          <div className="modal" style={{ maxWidth: 680 }}>
+            <h2 className="modal-title">{mailDetail.subject || 'Письмо'}</h2>
+            <p className="settings-hint">
+              От: {mailDetail.from || '—'} ·{' '}
+              {new Date(mailDetail.createdAt).toLocaleString('ru-RU')} · {mailDetail.status}
+            </p>
+            <pre
+              style={{
+                whiteSpace: 'pre-wrap',
+                fontFamily: 'inherit',
+                fontSize: 14,
+                lineHeight: 1.5,
+                maxHeight: '55vh',
+                overflowY: 'auto',
+                background: 'var(--bg, #f6f7f9)',
+                border: '1px solid var(--border, #e2e5ea)',
+                borderRadius: 8,
+                padding: 12,
+                margin: '12px 0',
+              }}
+            >
+              {mailDetail.body || 'Текст письма пуст'}
+            </pre>
+            <div className="modal-actions">
+              <button className="btn-secondary" onClick={() => setMailDetail(null)}>
+                Закрыть
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

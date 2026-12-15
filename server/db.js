@@ -352,6 +352,13 @@ db.exec(`
       created_at TEXT NOT NULL DEFAULT ''
     )
   `);
+  {
+    const cols = db.prepare(`PRAGMA table_info(mail_inbox_log)`).all();
+    if (!cols.some((c) => c.name === 'body')) {
+      db.exec(`ALTER TABLE mail_inbox_log ADD COLUMN body TEXT NOT NULL DEFAULT ''`);
+      console.log('[db] migration: mail_inbox_log.body');
+    }
+  }
 }
 
 export { UPLOADS_DIR };

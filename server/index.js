@@ -2362,14 +2362,14 @@ function getMailInbox(company) {
 const mailLogs = (companyId) => {
   try {
     return db.prepare('SELECT * FROM mail_inbox_log WHERE company_id = ? ORDER BY created_at DESC LIMIT 10').all(companyId)
-      .map((l) => ({ from: l.from_addr, subject: l.subject, status: l.status, createdAt: l.created_at }));
+      .map((l) => ({ id: l.id, from: l.from_addr, subject: l.subject, status: l.status, hasBody: !!(l.body || ''), createdAt: l.created_at }));
   } catch { return []; }
 };
 
-const logMail = (companyId, fromAddr, subject, status, leadId = '') => {
+const logMail = (companyId, fromAddr, subject, status, leadId = '', body = '') => {
   try {
-    db.prepare('INSERT INTO mail_inbox_log (id, company_id, from_addr, subject, lead_id, status, created_at) VALUES (?,?,?,?,?,?,?)')
-      .run(crypto.randomUUID(), companyId || '', String(fromAddr || '').slice(0, 200), String(subject || '').slice(0, 200), leadId, status, new Date().toISOString());
+    db.prepare('INSERT INTO mail_inbox_log (id, company_id, from_addr, subject, lead_id, status, created_at, body) VALUES (?,?,?,?,?,?,?,?)')
+      .run(crypto.randomUUID(), companyId || '', String(fromAddr || '').slice(0, 200), String(subject || '').slice(0, 200), leadId, status, new Date().toISOString(), String(body || '').slice(0, 20000));
   } catch { /* журнал не критичен */ }
 };
 
@@ -2442,31 +2442,44 @@ async function processIncomingMail(raw, rcptAddress) {
   }
   const from = parsed.from?.value?.[0]?.address || '';
   const subject = parsed.subject || '';
+  // текст письма сохраняем в журнал: его можно открыть в настройках
+  let bodyText = (
+    typeof parsed.text === 'string' && parsed.text.trim()
+      ? parsed.text
+      : parsed.html
+        ? stripHtml(parsed.html)
+        : ''
+  ).trim();
+  if (!bodyText) {
+    // запасной вариант: письма с нестандартными переносами строк
+    // парсер может не отдать тело — берём его из сырого текста после пустой строки
+    const m = String(raw).match(/\r?\n\r?\n([\s\S]*)$/);
+    if (m) bodyText = m[1].replace(/\r\n/g, '\n').replace(/\s+$/, '');
+  }
   if (!tarFeatures(company).mail) {
-    logMail(company.id, from, subject, 'приём писем недоступен на текущем тарифе');
+    logMail(company.id, from, subject, 'приём писем недоступен на текущем тарифе', '', bodyText);
     return;
   }
   const cfg = getMailImport(company);
   if (!cfg.enabled) {
-    logMail(company.id, from, subject, 'автосбор выключен');
+    logMail(company.id, from, subject, 'автосбор выключен', '', bodyText);
     return;
   }
   const text = [
     subject,
-    typeof parsed.text === 'string' ? parsed.text : '',
-    parsed.html ? stripHtml(parsed.html) : '',
+    bodyText,
   ].join('\n').replace(/\n{3,}/g, '\n\n').trim();
   const draft = parseQuickText(text);
   if (!draft.title && !draft.client && !draft.phone) {
-    logMail(company.id, from, subject, 'не удалось разобрать — заявка не создана');
+    logMail(company.id, from, subject, 'не удалось разобрать — заявка не создана', '', bodyText);
     return;
   }
   try {
     const r = createLeadFromMail(company, draft, { subject, from });
-    if (r.skipped === 'quota') logMail(company.id, from, subject, 'лимит заявок месяца исчерпан', r.id || '');
-    else logMail(company.id, from, subject, 'заявка создана', r.id);
+    if (r.skipped === 'quota') logMail(company.id, from, subject, 'лимит заявок месяца исчерпан', r.id || '', bodyText);
+    else logMail(company.id, from, subject, 'заявка создана', r.id, bodyText);
   } catch (e) {
-    logMail(company.id, from, subject, `ошибка: ${e.message}`);
+    logMail(company.id, from, subject, `ошибка: ${e.message}`, '', bodyText);
   }
 }
 
@@ -2527,6 +2540,25 @@ app.patch('/api/settings/mail-import', auth, (req, res) => {
     .run(JSON.stringify(cur), req.company.id);
   audit(req.company.id, req.user.name, null, 'settings.mail_import', JSON.stringify(cur));
   res.json({ mailImport: cur });
+});
+
+// открыть одно входящее письмо из журнала: полный текст для просмотра
+app.get('/api/settings/mail-inbox/:id', auth, (req, res) => {
+  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  let row = null;
+  try {
+    row = db.prepare('SELECT * FROM mail_inbox_log WHERE id = ? AND company_id = ?').get(req.params.id, req.company.id);
+  } catch { /* нет таблицы */ }
+  if (!row) return res.status(404).json({ error: 'Письмо не найдено' });
+  res.json({
+    id: row.id,
+    from: row.from_addr,
+    subject: row.subject,
+    status: row.status,
+    leadId: row.lead_id,
+    body: row.body || '',
+    createdAt: row.created_at,
+  });
 });
 
 app.post('/api/settings/tariff', auth, (req, res) => {

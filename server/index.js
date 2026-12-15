@@ -2989,8 +2989,16 @@ setInterval(scanStale, 60 * 60 * 1000);
 scanStale();
 
 // почтовый автосбор: каждые 3 минуты проверяем ящики компаний с включённым импортом
-app.listen(PORT, '0.0.0.0', () => {
+const mainServer = app.listen(PORT, '0.0.0.0', () => {
   console.log(`[stroycrm] API на http://localhost:${PORT}`);
+});
+// если порт занят — сервер уже запущен другой копией; тихо выходим
+mainServer.on('error', (e) => {
+  if (e.code === 'EADDRINUSE') {
+    console.log(`[stroycrm] порт ${PORT} уже занят — сервер, видимо, уже запущен`);
+    process.exit(0);
+  }
+  console.log(`[stroycrm] ошибка API-сервера: ${e.message}`);
 });
 
 // HTTP на 80 порту: доступ по http://localhost и http://<ip> без порта,

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мобильное приложение</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23587950'/%3E%3Ctext x='16' y='22' font-size='17' font-family='sans-serif' fill='white' text-anchor='middle' font-weight='bold'%3E%D0%A1%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="layout">
+  <aside>
+    <div class="logo">
+      <div class="logo-mark">С</div>
+      <div><b>СтройCRM</b><span>Документация для клиентов</span></div>
+    </div>
+    <nav>
+      <a href="index.html">Обзор</a>
+      <a href="start.html">Начало работы</a>
+      <a href="dashboard.html">Главная</a>
+      <a href="sales.html">Продажи и заявки</a>
+      <a href="departments.html">Очереди отделов</a>
+      <a href="estimates.html">Сметы и калькуляции</a>
+      <a href="purchases.html">Закупки и поставки</a>
+      <a href="objects.html">Объекты и календарь</a>
+      <a href="portal.html">Клиентский портал</a>
+      <a href="automation.html">Автоматизация</a>
+      <a href="analytics.html">Аналитика</a>
+      <a href="settings.html">Настройки и тарифы</a>
+      <a href="mobile.html" class="active">Мобильное приложение</a>
+    </nav>
+  </aside>
+  <main>
+    <h1>Мобильное приложение</h1>
+    <p class="lead">Android-приложение СтройCRM: установка, подключение к серверу и push-уведомления.</p>
+    
+<h2>Где скачать</h2>
+<p>APK-файл приложения доступен по ссылке «Скачать приложение для Android» на экране входа и в боковом меню системы: <a href="http://localhost:5173/stroycrm.apk">/stroycrm.apk</a>. Установите файл на телефон (разрешите установку из неизвестных источников, если система спросит).</p>
+
+<h2>Подключение к серверу</h2>
+<p>Приложение работает с тем же сервером, что и веб-версия. Адрес API задаётся в <a href="settings.html">настройках компании</a>:</p>
+<ul>
+  <li>в эмуляторе Android адрес хост-машины — <code>http://10.0.2.2:3001</code>;</li>
+  <li>на реальном телефоне — IP компьютера с сервером в локальной сети, например <code>http://192.168.1.10:3001</code>.</li>
+</ul>
+<p>Если сервер недоступен, приложение покажет понятную ошибку, а не зависнет: запросы имеют таймаут 8 секунд.</p>
+
+<h2>Push-уведомления</h2>
+<p>Приложение поддерживает push-уведомления (Firebase Cloud Messaging): новые заявки, сообщения клиентов из портала и смена статусов приходят на телефон даже с закрытым приложением. Разрешите уведомления при первом запуске.</p>
+
+<h2>Веб-версия как приложение (PWA)</h2>
+<p>Без установки APK можно открыть веб-версию в браузере телефона и добавить её на главный экран — так она работает как приложение. Доступ к мобильному приложению зависит от тарифа: на тарифе «Старт» мобильный доступ ограничен.</p>
+
+    <footer>СтройCRM — CRM-система для строительной компании. Документация обновляется вместе с продуктом.</footer>
+  </main>
+</div>
+</body>
+</html>

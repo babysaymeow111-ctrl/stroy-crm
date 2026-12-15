@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сметы и калькуляции</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23587950'/%3E%3Ctext x='16' y='22' font-size='17' font-family='sans-serif' fill='white' text-anchor='middle' font-weight='bold'%3E%D0%A1%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="layout">
+  <aside>
+    <div class="logo">
+      <div class="logo-mark">С</div>
+      <div><b>СтройCRM</b><span>Документация для клиентов</span></div>
+    </div>
+    <nav>
+      <a href="index.html">Обзор</a>
+      <a href="start.html">Начало работы</a>
+      <a href="dashboard.html">Главная</a>
+      <a href="sales.html">Продажи и заявки</a>
+      <a href="departments.html">Очереди отделов</a>
+      <a href="estimates.html" class="active">Сметы и калькуляции</a>
+      <a href="purchases.html">Закупки и поставки</a>
+      <a href="objects.html">Объекты и календарь</a>
+      <a href="portal.html">Клиентский портал</a>
+      <a href="automation.html">Автоматизация</a>
+      <a href="analytics.html">Аналитика</a>
+      <a href="settings.html">Настройки и тарифы</a>
+      <a href="mobile.html">Мобильное приложение</a>
+    </nav>
+  </aside>
+  <main>
+    <h1>Сметы и калькуляции</h1>
+    <p class="lead">Сметы по позициям с автоматическим расчётом суммы, статусы согласования и план закупок.</p>
+    
+<h2>Как устроена смета</h2>
+<p>Смета состоит из позиций: наименование, количество, единица измерения и цена. Сумма считается автоматически. Смету можно привязать к заявке — тогда она появится в карточке заявки в разделе «Документы».</p>
+<figure><img src="images/estimates.png" alt="Раздел «Сметы и калькуляции»: список смет и статусы" loading="lazy"><figcaption>Раздел «Сметы и калькуляции»: список смет и статусы</figcaption></figure>
+
+<h2>Создание сметы</h2>
+<ol>
+  <li>Нажмите «Новая смета»;</li>
+  <li>Укажите название, клиента и объект, при необходимости привяжите к заявке;</li>
+  <li>Добавьте позиции — система сразу покажет итоговую сумму;</li>
+  <li>Сохраните. Статус по умолчанию — «Черновик».</li>
+</ol>
+
+<h2>Статусы и согласование</h2>
+<p>У сметы четыре статуса: <span class="badge">Черновик</span> → <span class="badge">Отправлена</span> → <span class="badge">Согласована</span> или <span class="badge">Отклонена</span>. Менеджер отправляет смету клиенту, а результат согласования отмечает в списке — по статусу видно, на каком этапе переписка.</p>
+
+<h2>План закупок из сметы</h2>
+<p>По согласованной смете можно сформировать план закупок: каждая позиция превращается в заявку на закупку в разделе <a href="purchases.html">«Закупки и поставки»</a> — вручную переносить материалы не нужно.</p>
+
+    <footer>СтройCRM — CRM-система для строительной компании. Документация обновляется вместе с продуктом.</footer>
+  </main>
+</div>
+</body>
+</html>

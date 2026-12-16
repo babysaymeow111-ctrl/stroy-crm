@@ -266,7 +266,15 @@ export default function EstimatesModule() {
               </label>
               <LeadSelect
                 value={modal.leadId}
-                onChange={(v) => setField('leadId', v)}
+                onChange={(v, lead) =>
+                  setModal((m) => ({
+                    ...m,
+                    leadId: v,
+                    // объект и заказчик подтягиваются из заявки
+                    object: lead && lead.object ? lead.object : m.object,
+                    client: lead && lead.client ? lead.client : m.client,
+                  }))
+                }
               />
             </div>
 

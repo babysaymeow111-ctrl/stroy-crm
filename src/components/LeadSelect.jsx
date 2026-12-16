@@ -3,6 +3,8 @@ import { api } from '../api/client.js';
 
 // Выбор заявки, к которой привязывается смета, объект или закупка.
 // value — id заявки или null/'' (без привязки).
+// onChange(id, lead) — lead это выбранная заявка целиком (или null при снятии),
+// чтобы формы могли сами подтянуть объект/заказчика из заявки.
 export default function LeadSelect({ value, onChange }) {
   const [leads, setLeads] = useState([]);
 
@@ -20,12 +22,17 @@ export default function LeadSelect({ value, onChange }) {
     };
   }, []);
 
+  const pick = (id) => {
+    const lead = id ? leads.find((l) => l.id === id) || null : null;
+    onChange(id || null, lead);
+  };
+
   return (
     <label className="field">
       <span>Заявка</span>
       <select
         value={value || ''}
-        onChange={(e) => onChange(e.target.value || null)}
+        onChange={(e) => pick(e.target.value)}
       >
         <option value="">— без заявки —</option>
         {leads.map((l) => (

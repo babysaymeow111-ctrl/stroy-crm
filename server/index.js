@@ -369,6 +369,15 @@ app.get('/api/leads', auth, (req, res) => {
   res.json(rows.map(publicLead));
 });
 
+// проверить, что заявка принадлежит компании (при привязке сметы/объекта/закупки)
+const validLeadId = (companyId, leadId) => {
+  if (!leadId) return null;
+  const l = db
+    .prepare('SELECT id FROM leads WHERE id = ? AND company_id = ?')
+    .get(String(leadId), companyId);
+  return l ? l.id : null;
+};
+
 app.post('/api/leads', auth, (req, res) => {
   const b = req.body || {};
   if (!b.title?.trim()) return res.status(400).json({ error: 'Укажите название заявки' });
@@ -1700,7 +1709,8 @@ const ESTIMATE_FORBIDDEN = 'Сметы ведёт бухгалтерия или 
 
 const publicEstimate = (e) => ({
   id: e.id, title: e.title, client: e.client, object: e.object,
-  leadId: e.lead_id, status: e.status, createdBy: e.created_by,
+  leadId: e.lead_id, leadTitle: e.lead_title || '',
+  status: e.status, createdBy: e.created_by,
   itemCount: e.item_count || 0, total: e.total || 0,
   createdAt: e.created_at, updatedAt: e.updated_at,
 });
@@ -1708,7 +1718,8 @@ const publicEstimate = (e) => ({
 const ESTIMATE_SELECT = `
   SELECT e.*,
     (SELECT COUNT(*) FROM estimate_items i WHERE i.estimate_id = e.id) AS item_count,
-    (SELECT COALESCE(SUM(i.qty * i.price), 0) FROM estimate_items i WHERE i.estimate_id = e.id) AS total
+    (SELECT COALESCE(SUM(i.qty * i.price), 0) FROM estimate_items i WHERE i.estimate_id = e.id) AS total,
+    (SELECT l.title FROM leads l WHERE l.id = e.lead_id) AS lead_title
   FROM estimates e
 `;
 
@@ -1770,12 +1781,8 @@ app.post('/api/estimates', auth, (req, res) => {
   insertEstimateItems(id, items);
   audit(req.user.company_id, req.user.name, b.leadId || null, 'estimate.created', String(b.title).trim());
 
-  const total = items.reduce((s, i) => s + i.qty * i.price, 0);
-  res.json(publicEstimate({
-    id, title: String(b.title).trim(), client: b.client || '', object: b.object || '',
-    lead_id: b.leadId || null, status: 'draft', created_by: req.user.name,
-    item_count: items.length, total, created_at: now, updated_at: now,
-  }));
+  const created = db.prepare(`${ESTIMATE_SELECT} WHERE e.id = ?`).get(id);
+  res.json(publicEstimate(created));
 });
 
 app.patch('/api/estimates/:id', auth, (req, res) => {
@@ -1792,6 +1799,10 @@ app.patch('/api/estimates/:id', auth, (req, res) => {
   if (b.title !== undefined) { sets.push('title = ?'); vals.push(String(b.title).trim() || e.title); }
   if (b.client !== undefined) { sets.push('client = ?'); vals.push(b.client || ''); }
   if (b.object !== undefined) { sets.push('object = ?'); vals.push(b.object || ''); }
+  if (b.leadId !== undefined) {
+    sets.push('lead_id = ?');
+    vals.push(validLeadId(req.user.company_id, b.leadId));
+  }
   if (b.status !== undefined && ['draft', 'sent', 'approved', 'rejected'].includes(b.status)) {
     sets.push('status = ?');
     vals.push(b.status);
@@ -1830,8 +1841,8 @@ app.post('/api/estimates/:id/purchase-plan', auth, (req, res) => {
   const now = new Date().toISOString();
   const created = [];
   const ins = db.prepare(
-    `INSERT INTO purchases (id, company_id, title, supplier, qty, needed_date, status, object, comment, amount, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, '', ?, ?, 'needed', ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO purchases (id, company_id, title, supplier, qty, needed_date, status, object, comment, amount, lead_id, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, '', ?, ?, 'needed', ?, ?, ?, ?, ?, ?, ?)`
   );
   for (const it of items) {
     const id = crypto.randomUUID();
@@ -1839,7 +1850,7 @@ app.post('/api/estimates/:id/purchase-plan', auth, (req, res) => {
       id, e.company_id, it.name, `${it.qty} ${it.unit}`.trim(), '',
       e.object || '', `План закупок по смете «${e.title}»`,
       Math.round((it.qty || 0) * (it.price || 0) * 100) / 100,
-      req.user.name, now, now
+      e.lead_id || null, req.user.name, now, now
     );
     created.push(id);
   }
@@ -1868,13 +1879,20 @@ const publicPurchase = (p) => ({
   neededDate: p.needed_date, status: p.status, object: p.object,
   amount: p.amount || 0,
   comment: p.comment, createdBy: p.created_by,
+  leadId: p.lead_id || null, leadTitle: p.lead_title || '',
   createdAt: p.created_at, updatedAt: p.updated_at,
 });
 
 app.get('/api/purchases', auth, (req, res) => {
   if (!canPurchases(req.user)) return res.status(403).json({ error: PURCHASE_FORBIDDEN });
   const rows = db
-    .prepare('SELECT * FROM purchases WHERE company_id = ? ORDER BY needed_date, created_at DESC')
+    .prepare(
+      `SELECT p.*, l.title AS lead_title
+         FROM purchases p
+         LEFT JOIN leads l ON l.id = p.lead_id
+        WHERE p.company_id = ?
+        ORDER BY p.needed_date, p.created_at DESC`
+    )
     .all(req.user.company_id);
   res.json(rows.map(publicPurchase));
 });
@@ -1885,15 +1903,22 @@ app.post('/api/purchases', auth, (req, res) => {
   if (!String(b.title || '').trim()) return res.status(400).json({ error: 'Укажите, что закупить' });
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
+  const lid = validLeadId(req.user.company_id, b.leadId);
   db.prepare(
-    `INSERT INTO purchases (id, company_id, title, supplier, qty, needed_date, status, object, comment, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, 'needed', ?, ?, ?, ?, ?)`
-  ).run(id, req.user.company_id, String(b.title).trim(), b.supplier || '', b.qty || '', b.neededDate || '', b.object || '', b.comment || '', req.user.name, now, now);
+    `INSERT INTO purchases (id, company_id, title, supplier, qty, needed_date, status, object, comment, lead_id, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'needed', ?, ?, ?, ?, ?, ?)`
+  ).run(id, req.user.company_id, String(b.title).trim(), b.supplier || '', b.qty || '', b.neededDate || '', b.object || '', b.comment || '', lid, req.user.name, now, now);
   if (b.amount !== undefined && Number.isFinite(Number(b.amount)) && Number(b.amount) > 0) {
     db.prepare('UPDATE purchases SET amount = ? WHERE id = ?').run(Number(b.amount), id);
   }
-  audit(req.user.company_id, req.user.name, null, 'purchase.created', String(b.title).trim());
-  const p = db.prepare('SELECT * FROM purchases WHERE id = ?').get(id);
+  audit(req.user.company_id, req.user.name, lid, 'purchase.created', String(b.title).trim());
+  const p = db
+    .prepare(
+      `SELECT p.*, l.title AS lead_title
+         FROM purchases p LEFT JOIN leads l ON l.id = p.lead_id
+        WHERE p.id = ?`
+    )
+    .get(id);
   res.json(publicPurchase(p));
 });
 
@@ -1911,6 +1936,10 @@ app.patch('/api/purchases/:id', auth, (req, res) => {
   if (b.qty !== undefined) { sets.push('qty = ?'); vals.push(b.qty || ''); }
   if (b.neededDate !== undefined) { sets.push('needed_date = ?'); vals.push(b.neededDate || ''); }
   if (b.object !== undefined) { sets.push('object = ?'); vals.push(b.object || ''); }
+  if (b.leadId !== undefined) {
+    sets.push('lead_id = ?');
+    vals.push(validLeadId(req.user.company_id, b.leadId));
+  }
   if (b.amount !== undefined && Number.isFinite(Number(b.amount)) && Number(b.amount) >= 0) {
     sets.push('amount = ?'); vals.push(Number(b.amount));
   }
@@ -1918,13 +1947,19 @@ app.patch('/api/purchases/:id', auth, (req, res) => {
   if (b.status !== undefined && ['needed', 'ordered', 'delivered'].includes(b.status)) {
     sets.push('status = ?');
     vals.push(b.status);
-    audit(req.user.company_id, req.user.name, null, 'purchase.status', `${p.title}: ${b.status}`);
+    audit(req.user.company_id, req.user.name, p.lead_id, 'purchase.status', `${p.title}: ${b.status}`);
   }
   if (!sets.length) return res.json(publicPurchase(p));
   sets.push('updated_at = ?');
   vals.push(new Date().toISOString());
   db.prepare(`UPDATE purchases SET ${sets.join(', ')} WHERE id = ?`).run(...vals, p.id);
-  const updated = db.prepare('SELECT * FROM purchases WHERE id = ?').get(p.id);
+  const updated = db
+    .prepare(
+      `SELECT p.*, l.title AS lead_title
+         FROM purchases p LEFT JOIN leads l ON l.id = p.lead_id
+        WHERE p.id = ?`
+    )
+    .get(p.id);
   res.json(publicPurchase(updated));
 });
 
@@ -1949,13 +1984,21 @@ const OBJECTS_FORBIDDEN = 'Объекты ведут строители или �
 const publicObject = (o) => ({
   id: o.id, name: o.name, address: o.address, status: o.status,
   startDate: o.start_date, endDate: o.end_date, comment: o.comment,
-  createdBy: o.created_by, createdAt: o.created_at, updatedAt: o.updated_at,
+  createdBy: o.created_by,
+  leadId: o.lead_id || null, leadTitle: o.lead_title || '',
+  createdAt: o.created_at, updatedAt: o.updated_at,
 });
 
 app.get('/api/objects', auth, (req, res) => {
   if (!canObjects(req.user)) return res.status(403).json({ error: OBJECTS_FORBIDDEN });
   const rows = db
-    .prepare('SELECT * FROM objects WHERE company_id = ? ORDER BY start_date, created_at DESC')
+    .prepare(
+      `SELECT o.*, l.title AS lead_title
+         FROM objects o
+         LEFT JOIN leads l ON l.id = o.lead_id
+        WHERE o.company_id = ?
+        ORDER BY o.start_date, o.created_at DESC`
+    )
     .all(req.user.company_id);
   res.json(rows.map(publicObject));
 });
@@ -1967,12 +2010,19 @@ app.post('/api/objects', auth, (req, res) => {
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
   const status = ['planned', 'active', 'done'].includes(b.status) ? b.status : 'planned';
+  const lid = validLeadId(req.user.company_id, b.leadId);
   db.prepare(
-    `INSERT INTO objects (id, company_id, name, address, status, start_date, end_date, comment, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(id, req.user.company_id, String(b.name).trim(), b.address || '', status, b.startDate || '', b.endDate || '', b.comment || '', req.user.name, now, now);
-  audit(req.user.company_id, req.user.name, null, 'object.created', String(b.name).trim());
-  const o = db.prepare('SELECT * FROM objects WHERE id = ?').get(id);
+    `INSERT INTO objects (id, company_id, name, address, status, start_date, end_date, comment, lead_id, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(id, req.user.company_id, String(b.name).trim(), b.address || '', status, b.startDate || '', b.endDate || '', b.comment || '', lid, req.user.name, now, now);
+  audit(req.user.company_id, req.user.name, lid, 'object.created', String(b.name).trim());
+  const o = db
+    .prepare(
+      `SELECT o.*, l.title AS lead_title
+         FROM objects o LEFT JOIN leads l ON l.id = o.lead_id
+        WHERE o.id = ?`
+    )
+    .get(id);
   res.json(publicObject(o));
 });
 
@@ -1990,16 +2040,26 @@ app.patch('/api/objects/:id', auth, (req, res) => {
   if (b.startDate !== undefined) { sets.push('start_date = ?'); vals.push(b.startDate || ''); }
   if (b.endDate !== undefined) { sets.push('end_date = ?'); vals.push(b.endDate || ''); }
   if (b.comment !== undefined) { sets.push('comment = ?'); vals.push(b.comment || ''); }
+  if (b.leadId !== undefined) {
+    sets.push('lead_id = ?');
+    vals.push(validLeadId(req.user.company_id, b.leadId));
+  }
   if (b.status !== undefined && ['planned', 'active', 'done'].includes(b.status)) {
     sets.push('status = ?');
     vals.push(b.status);
-    audit(req.user.company_id, req.user.name, null, 'object.status', `${o.name}: ${b.status}`);
+    audit(req.user.company_id, req.user.name, o.lead_id, 'object.status', `${o.name}: ${b.status}`);
   }
   if (!sets.length) return res.json(publicObject(o));
   sets.push('updated_at = ?');
   vals.push(new Date().toISOString());
   db.prepare(`UPDATE objects SET ${sets.join(', ')} WHERE id = ?`).run(...vals, o.id);
-  const updated = db.prepare('SELECT * FROM objects WHERE id = ?').get(o.id);
+  const updated = db
+    .prepare(
+      `SELECT o.*, l.title AS lead_title
+         FROM objects o LEFT JOIN leads l ON l.id = o.lead_id
+        WHERE o.id = ?`
+    )
+    .get(o.id);
   res.json(publicObject(updated));
 });
 
@@ -2012,6 +2072,36 @@ app.delete('/api/objects/:id', auth, (req, res) => {
   db.prepare('DELETE FROM objects WHERE id = ?').run(o.id);
   audit(req.user.company_id, req.user.name, null, 'object.deleted', o.name);
   res.json({ ok: true });
+});
+
+// все записи, привязанные к заявке: сметы, объекты, закупки и поставки.
+// используется в панели заявки («Привязанные записи»)
+app.get('/api/leads/:id/related', auth, (req, res) => {
+  const lead = db
+    .prepare('SELECT id FROM leads WHERE id = ? AND company_id = ?')
+    .get(req.params.id, req.user.company_id);
+  if (!lead) return res.status(404).json({ error: 'Заявка не найдена' });
+  const estimates = db
+    .prepare(`${ESTIMATE_SELECT} WHERE e.lead_id = ? ORDER BY e.created_at DESC`)
+    .all(lead.id)
+    .map(publicEstimate);
+  const purchases = db
+    .prepare(
+      `SELECT p.*, l.title AS lead_title
+         FROM purchases p LEFT JOIN leads l ON l.id = p.lead_id
+        WHERE p.lead_id = ? ORDER BY p.created_at DESC`
+    )
+    .all(lead.id)
+    .map(publicPurchase);
+  const objects = db
+    .prepare(
+      `SELECT o.*, l.title AS lead_title
+         FROM objects o LEFT JOIN leads l ON l.id = o.lead_id
+        WHERE o.lead_id = ? ORDER BY o.created_at DESC`
+    )
+    .all(lead.id)
+    .map(publicObject);
+  res.json({ estimates, purchases, objects });
 });
 
 // ---------- открытый API и вебхуки (этап 3 роадмапа) ----------

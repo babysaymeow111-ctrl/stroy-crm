@@ -326,6 +326,21 @@ db.exec(`
   }
 }
 
+// миграция: привязка закупок и объектов к заявкам
+// (сметы уже содержат lead_id — см. CREATE TABLE estimates)
+{
+  const cols = db.prepare(`PRAGMA table_info(purchases)`).all();
+  if (!cols.some((c) => c.name === 'lead_id')) {
+    db.exec(`ALTER TABLE purchases ADD COLUMN lead_id TEXT`);
+    console.log('[db] migration: purchases.lead_id');
+  }
+  const ocols = db.prepare(`PRAGMA table_info(objects)`).all();
+  if (!ocols.some((c) => c.name === 'lead_id')) {
+    db.exec(`ALTER TABLE objects ADD COLUMN lead_id TEXT`);
+    console.log('[db] migration: objects.lead_id');
+  }
+}
+
 // миграция: почтовый автосбор заявок (личный ящик компании, приём по SMTP)
 {
   const cols = db.prepare(`PRAGMA table_info(companies)`).all();

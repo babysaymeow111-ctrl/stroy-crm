@@ -8,6 +8,7 @@ import {
 } from '../../api/modulesApi.js';
 import { api } from '../../api/client.js';
 import Icon from '../../components/Icon.jsx';
+import LeadSelect from '../../components/LeadSelect.jsx';
 
 const STATUS_LABELS = {
   draft: { label: 'Черновик', cls: 'stage-open' },
@@ -53,7 +54,7 @@ export default function EstimatesModule() {
 
   const openNew = () => {
     setItems([emptyItem()]);
-    setModal({ title: '', client: '', object: '', isNew: true });
+    setModal({ title: '', client: '', object: '', leadId: null, isNew: true });
   };
 
   const openEdit = async (est) => {
@@ -83,6 +84,7 @@ export default function EstimatesModule() {
           title: modal.title,
           client: modal.client,
           object: modal.object,
+          leadId: modal.leadId || null,
           items,
         });
       }
@@ -174,6 +176,9 @@ export default function EstimatesModule() {
                     <div className="td-strong">{est.title}</div>
                     {est.client && <div className="td-small">{est.client}</div>}
                     {est.object && <div className="td-small">{est.object}</div>}
+                    {est.leadTitle && (
+                      <div className="td-small">Заявка: {est.leadTitle}</div>
+                    )}
                     <div className="td-small">Автор: {est.createdBy}</div>
                   </td>
                   <td className="td-muted">{est.itemCount}</td>
@@ -259,6 +264,10 @@ export default function EstimatesModule() {
                   onChange={(e) => setField('object', e.target.value)}
                 />
               </label>
+              <LeadSelect
+                value={modal.leadId}
+                onChange={(v) => setField('leadId', v)}
+              />
             </div>
 
             <table className="items-table">

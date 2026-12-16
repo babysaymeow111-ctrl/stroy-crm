@@ -6,6 +6,7 @@ import {
   deletePurchase,
 } from '../../api/modulesApi.js';
 import Icon from '../../components/Icon.jsx';
+import LeadSelect from '../../components/LeadSelect.jsx';
 
 const STATUS_LABELS = {
   needed: { label: 'Требуется', cls: 'stage-open' },
@@ -34,6 +35,7 @@ export default function PurchasesModule() {
     object: '',
     amount: '',
     comment: '',
+    leadId: null,
   });
 
   const reload = useCallback(async () => {
@@ -57,7 +59,7 @@ export default function PurchasesModule() {
     try {
       await createPurchase(form);
       setShowForm(false);
-      setForm({ title: '', supplier: '', qty: '', neededDate: '', object: '', amount: '', comment: '' });
+      setForm({ title: '', supplier: '', qty: '', neededDate: '', object: '', amount: '', comment: '', leadId: null });
       await reload();
     } catch (e) {
       setError(e.message);
@@ -125,6 +127,7 @@ export default function PurchasesModule() {
                 <td>
                   <div className="td-strong">{p.title}</div>
                   {p.object && <div className="td-small">Объект: {p.object}</div>}
+                  {p.leadTitle && <div className="td-small">Заявка: {p.leadTitle}</div>}
                   {p.comment && <div className="td-small">{p.comment}</div>}
                   <div className="td-small">Заявил: {p.createdBy}</div>
                 </td>
@@ -230,6 +233,10 @@ export default function PurchasesModule() {
                   placeholder="Требования, номер счёта и т.п."
                 />
               </label>
+              <LeadSelect
+                value={form.leadId}
+                onChange={(v) => setField('leadId', v)}
+              />
             </div>
             <div className="modal-actions">
               <button

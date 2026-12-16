@@ -47,6 +47,84 @@ const ACTION_LABEL = {
   'employee.removed': 'Удалён сотрудник',
 };
 
+// статусы привязанных записей человекочитаемо
+const RELATED_STATUS_LABEL = {
+  draft: 'Черновик',
+  sent: 'Отправлена',
+  approved: 'Согласована',
+  rejected: 'Отклонена',
+  needed: 'Требуется',
+  ordered: 'Заказано',
+  delivered: 'Поставлено',
+  planned: 'Планируется',
+  active: 'В работе',
+  done: 'Сдан',
+};
+
+// секция «Привязанные записи»: сметы, объекты, закупки и поставки,
+// привязанные к заявке (механизм подкрепления заявок)
+function RelatedSection({ leadId }) {
+  const [related, setRelated] = useState(null);
+
+  useEffect(() => {
+    if (!leadId) return;
+    let alive = true;
+    api(`/leads/${encodeURIComponent(leadId)}/related`)
+      .then((r) => {
+        if (alive) setRelated(r);
+      })
+      .catch(() => {
+        if (alive) setRelated({ estimates: [], purchases: [], objects: [] });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [leadId]);
+
+  if (!related) return null;
+  const groups = [
+    { title: 'Сметы', rows: related.estimates || [] },
+    { title: 'Объекты', rows: related.objects || [] },
+    { title: 'Закупки и поставки', rows: related.purchases || [] },
+  ].filter((g) => g.rows.length);
+
+  if (!groups.length) {
+    return (
+      <p style={{ fontSize: 13, color: 'var(--ink-muted)', margin: 0 }}>
+        К заявке пока ничего не привязано. Привязать можно в форме сметы,
+        объекта или закупки — выберите эту заявку в поле «Заявка».
+      </p>
+    );
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {groups.map((g) => (
+        <div key={g.title}>
+          <div
+            style={{
+              fontSize: 12,
+              fontWeight: 600,
+              color: 'var(--ink-muted)',
+              marginBottom: 4,
+            }}
+          >
+            {g.title}
+          </div>
+          {g.rows.map((r) => (
+            <div key={r.id} className="history-item" style={{ marginBottom: 6 }}>
+              <div style={{ fontSize: 13 }}>{r.title || r.name}</div>
+              <div style={{ fontSize: 12, color: 'var(--ink-faint)' }}>
+                {RELATED_STATUS_LABEL[r.status] || r.status}
+              </div>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // секция клиентского портала: ссылка + чат с клиентом (роадмап 2.0)
 function PortalSection({ leadId }) {
   const [link, setLink] = useState(null);
@@ -585,6 +663,11 @@ export default function LeadPanel({
               <dd>{fmtDate(lead.updatedAt)}</dd>
             </div>
           </dl>
+        </section>
+
+        <section className="panel-section">
+          <h3>Привязанные записи</h3>
+          <RelatedSection leadId={lead.id} />
         </section>
 
         <section className="panel-section">

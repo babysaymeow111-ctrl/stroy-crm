@@ -6,6 +6,7 @@ import {
   deleteObject,
 } from '../../api/modulesApi.js';
 import Icon from '../../components/Icon.jsx';
+import LeadSelect from '../../components/LeadSelect.jsx';
 
 const STATUS_LABELS = {
   planned: { label: 'Планируется', cls: 'stage-open' },
@@ -32,6 +33,7 @@ export default function ObjectsModule() {
     startDate: '',
     endDate: '',
     comment: '',
+    leadId: null,
   });
 
   const reload = useCallback(async () => {
@@ -55,7 +57,7 @@ export default function ObjectsModule() {
     try {
       await createObject(form);
       setShowForm(false);
-      setForm({ name: '', address: '', startDate: '', endDate: '', comment: '' });
+      setForm({ name: '', address: '', startDate: '', endDate: '', comment: '', leadId: null });
       await reload();
     } catch (e) {
       setError(e.message);
@@ -126,6 +128,7 @@ export default function ObjectsModule() {
                 <tr key={o.id}>
                   <td>
                     <div className="td-strong">{o.name}</div>
+                    {o.leadTitle && <div className="td-small">Заявка: {o.leadTitle}</div>}
                     {o.comment && <div className="td-small">{o.comment}</div>}
                     <div className="td-small">Вёл: {o.createdBy}</div>
                   </td>
@@ -213,6 +216,10 @@ export default function ObjectsModule() {
                   placeholder="Заказчик, контакты прораба и т.п."
                 />
               </label>
+              <LeadSelect
+                value={form.leadId}
+                onChange={(v) => setField('leadId', v)}
+              />
             </div>
             <div className="modal-actions">
               <button

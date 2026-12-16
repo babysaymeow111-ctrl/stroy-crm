@@ -1,0 +1,30 @@
+
+=== ДОБАВЬТЕ TXT-ЗАПИСЬ В ПАНЕЛИ reg.ru ===
+Хост:    _acme-challenge.admin.stroycrm-pro.ru
+Тип:     TXT
+Значение: ngKtNMoCYwh5dKkPsJOe-fJq71iO4i3h8hLABLSMj7o
+TTL:     60
+==========================================
+Жду появления записи в DNS (до 10 минут)...
+
+=== ДОБАВЬТЕ TXT-ЗАПИСЬ В ПАНЕЛИ reg.ru ===
+Хост:    _acme-challenge.stroycrm-pro.ru
+Тип:     TXT
+Значение: xcJnBvZvnWDkeG0Pxz7Vm9FYCiEQB0-ll4Vsd5X5ZS8
+TTL:     60
+==========================================
+Жду появления записи в DNS (до 10 минут)...
+
+=== ДОБАВЬТЕ TXT-ЗАПИСЬ В ПАНЕЛИ reg.ru ===
+Хост:    _acme-challenge.www.stroycrm-pro.ru
+Тип:     TXT
+Значение: 1mQOf00E8xascCuSc2otAyf7UycHWgNqiy7FPDjhKHI
+TTL:     60
+==========================================
+Жду появления записи в DNS (до 10 минут)...
+ожидаю DNS для stroycrm-pro.ru... (записей: 0)
+ожидаю DNS для admin.stroycrm-pro.ru... (записей: 0)
+ожидаю DNS для www.stroycrm-pro.ru... (записей: 0)
+ожидаю DNS для stroycrm-pro.ru... (записей: 0)
+ожидаю DNS для admin.stroycrm-pro.ru... (записей: 0)
+ожидаю DNS для www.stroycrm-pro.ru... (записей: 0)

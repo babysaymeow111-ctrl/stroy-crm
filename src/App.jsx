@@ -26,6 +26,7 @@ import Settings from './pages/Settings.jsx';
 import Automation from './pages/Automation.jsx';
 import PortalPage from './pages/PortalPage.jsx';
 import Analytics from './pages/Analytics.jsx';
+import Admin from './pages/Admin.jsx';
 
 const NEW_MODULES = {
   estimates: EstimatesModule,
@@ -110,6 +111,16 @@ function Shell() {
   // публичный портал клиента: доступ без входа в систему
   if (location.pathname.startsWith('/portal/')) {
     return <PortalPage token={decodeURIComponent(location.pathname.slice(8))} />;
+  }
+
+  // админ-панель платформы: отдельный поддомен admin.stroycrm-pro.ru
+  // (или путь /admin для быстрой проверки с основного домена)
+  if (
+    window.location.hostname.startsWith('admin.') ||
+    location.pathname === '/admin' ||
+    location.pathname.startsWith('/admin/')
+  ) {
+    return <Admin />;
   }
 
   // при переходе на другую страницу мобильное меню закрывается

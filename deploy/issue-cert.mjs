@@ -21,7 +21,7 @@ mkdirSync(ACME_DIR, { recursive: true });
 mkdirSync(CERT_DIR, { recursive: true });
 
 const DOMAIN = 'stroycrm-pro.ru';
-const SUBJECTS = [DOMAIN, `www.${DOMAIN}`];
+const SUBJECTS = [DOMAIN, `www.${DOMAIN}`, `admin.${DOMAIN}`];
 const resolver = new Resolver();
 resolver.setServers(['1.1.1.1', '8.8.8.8']);
 

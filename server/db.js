@@ -376,6 +376,19 @@ db.exec(`
   }
 }
 
+// миграция: администраторы платформы (админ-панель admin.stroycrm-pro.ru)
+{
+  const cols = db.prepare(`PRAGMA table_info(users)`).all();
+  if (!cols.some((c) => c.name === 'platform_admin')) {
+    db.exec(`ALTER TABLE users ADD COLUMN platform_admin INTEGER NOT NULL DEFAULT 0`);
+    console.log('[db] migration: users.platform_admin');
+    // первый аккаунт с логином admin становится администратором платформы
+    db.prepare(
+      `UPDATE users SET platform_admin = 1 WHERE username = 'admin' AND platform_admin = 0`
+    ).run();
+  }
+}
+
 export { UPLOADS_DIR };
 
 // ---------- сид демо-данных (первый запуск) ----------

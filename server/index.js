@@ -57,7 +57,8 @@ app.use('/.well-known/acme-challenge', express.static(ACME_DIR));
 app.use((req, res, next) => {
   const host = (req.headers.host || '').split(':')[0];
   const secure = req.socket?.encrypted === true;
-  if (!secure && (host === 'stroycrm-pro.ru' || host === 'www.stroycrm-pro.ru')
+  if (!secure && (host === 'stroycrm-pro.ru' || host === 'www.stroycrm-pro.ru'
+      || host === 'admin.stroycrm-pro.ru')
       && !req.path.startsWith('/.well-known/')) {
     return res.redirect(301, `https://${host}${req.originalUrl}`);
   }
@@ -68,6 +69,7 @@ app.use((req, res, next) => {
 const publicUser = (u) => ({
   id: u.id, companyId: u.company_id, name: u.name, username: u.username, role: u.role,
   mustChangePassword: !!u.must_change_password,
+  platformAdmin: !!u.platform_admin,
 });
 const publicCompany = (c) => ({
   id: c.id, name: c.name, modules: JSON.parse(c.modules), createdAt: c.created_at,
@@ -255,9 +257,17 @@ app.post('/api/auth/register', (req, res) => {
 
 app.post('/api/auth/login', (req, res) => {
   const { companyId, username, password } = req.body || {};
-  const user = db.prepare(
-    'SELECT * FROM users WHERE company_id = ? AND username = ?'
-  ).get(companyId, String(username || '').toLowerCase());
+  let user;
+  if (companyId) {
+    user = db.prepare(
+      'SELECT * FROM users WHERE company_id = ? AND username = ?'
+    ).get(companyId, String(username || '').toLowerCase());
+  } else {
+    // вход без компании: только администраторы платформы (админ-панель)
+    user = db.prepare(
+      'SELECT * FROM users WHERE platform_admin = 1 AND username = ?'
+    ).get(String(username || '').toLowerCase());
+  }
   if (!user || !bcrypt.compareSync(String(password || ''), user.password_hash)) {
     return res.status(401).json({ error: 'Неверный логин или пароль' });
   }
@@ -289,6 +299,104 @@ app.post('/api/me/password', auth, (req, res) => {
     .run(bcrypt.hashSync(pwd, 10), req.user.id);
   audit(req.user.company_id, req.user.name, null, 'password.changed', req.user.username);
   res.json({ ok: true });
+});
+
+// ---------- админ-панель платформы (admin.stroycrm-pro.ru) ----------
+function adminAuth(req, res, next) {
+  if (!req.user?.platform_admin) {
+    return res.status(403).json({ error: 'Доступ только у администратора платформы' });
+  }
+  next();
+}
+
+const count = (sql, ...args) => db.prepare(sql).get(...args)?.n ?? 0;
+
+// сводка по платформе: количество сущностей и последние события
+app.get('/api/admin/overview', auth, adminAuth, (_req, res) => {
+  res.json({
+    companies: count('SELECT COUNT(*) AS n FROM companies'),
+    users: count('SELECT COUNT(*) AS n FROM users'),
+    leads: count('SELECT COUNT(*) AS n FROM leads'),
+    estimates: count('SELECT COUNT(*) AS n FROM estimates'),
+    purchases: count('SELECT COUNT(*) AS n FROM purchases'),
+    objects: count('SELECT COUNT(*) AS n FROM objects'),
+    documents: count('SELECT COUNT(*) AS n FROM documents'),
+    photos: count('SELECT COUNT(*) AS n FROM photo_reports'),
+    portalLinks: count('SELECT COUNT(*) AS n FROM portal_links'),
+    mailMessages: count('SELECT COUNT(*) AS n FROM mail_inbox_log'),
+    last7d: {
+      companies: count(`SELECT COUNT(*) AS n FROM companies WHERE created_at >= ?`,
+        new Date(Date.now() - 7 * 864e5).toISOString()),
+      users: count(`SELECT COUNT(*) AS n FROM users WHERE created_at >= ?`,
+        new Date(Date.now() - 7 * 864e5).toISOString()),
+      leads: count(`SELECT COUNT(*) AS n FROM leads WHERE created_at >= ?`,
+        new Date(Date.now() - 7 * 864e5).toISOString()),
+    },
+    uptimeSec: Math.round(process.uptime()),
+  });
+});
+
+// список компаний с количеством сотрудников, заявок и документов
+app.get('/api/admin/companies', auth, adminAuth, (_req, res) => {
+  const companies = db.prepare('SELECT * FROM companies ORDER BY created_at DESC').all();
+  res.json(companies.map((c) => {
+    let integrations = {};
+    try { integrations = JSON.parse(c.integrations || '{}'); } catch { /* пусто */ }
+    return {
+      id: c.id,
+      name: c.name,
+      modules: JSON.parse(c.modules),
+      tariff: c.tariff || 'starter',
+      createdAt: c.created_at,
+      users: count('SELECT COUNT(*) AS n FROM users WHERE company_id = ?', c.id),
+      leads: count('SELECT COUNT(*) AS n FROM leads WHERE company_id = ?', c.id),
+      documents: count('SELECT COUNT(*) AS n FROM documents WHERE company_id = ?', c.id),
+      storageBytes: db.prepare(
+        'SELECT COALESCE(SUM(size), 0) AS s FROM documents WHERE company_id = ?'
+      ).get(c.id)?.s || 0,
+      mailImport: !!(c.mail_import && JSON.parse(c.mail_import || '{}').address),
+    };
+  }));
+});
+
+// карточка компании: пользователи, заявки, почта, журнал
+app.get('/api/admin/companies/:id', auth, adminAuth, (req, res) => {
+  const c = db.prepare('SELECT * FROM companies WHERE id = ?').get(req.params.id);
+  if (!c) return res.status(404).json({ error: 'Компания не найдена' });
+  const users = db.prepare(
+    'SELECT id, name, username, role, created_at, platform_admin FROM users WHERE company_id = ? ORDER BY created_at'
+  ).all(c.id).map((u) => ({ ...u, platformAdmin: !!u.platform_admin }));
+  const leads = db.prepare(
+    'SELECT id, title, client, status, owner, created_at FROM leads WHERE company_id = ? ORDER BY created_at DESC LIMIT 50'
+  ).all(c.id);
+  const mail = db.prepare(
+    'SELECT id, from_addr, subject, status, created_at FROM mail_inbox_log WHERE company_id = ? ORDER BY created_at DESC LIMIT 20'
+  ).all(c.id);
+  res.json({ company: { id: c.id, name: c.name, createdAt: c.created_at }, users, leads, mail });
+});
+
+// общий журнал событий (последние 100)
+app.get('/api/admin/audit', auth, adminAuth, (_req, res) => {
+  const rows = db.prepare(
+    `SELECT a.*, c.name AS company_name FROM audit_log a
+     LEFT JOIN companies c ON c.id = a.company_id
+     ORDER BY a.created_at DESC LIMIT 100`
+  ).all();
+  res.json(rows.map((r) => ({
+    id: r.id, company: r.company_name || '', userName: r.user_name,
+    action: r.action, details: r.details, createdAt: r.created_at,
+  })));
+});
+
+// выдача/снятие прав администратора платформы
+app.post('/api/admin/users/:id/platform-admin', auth, adminAuth, (req, res) => {
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+  if (!u) return res.status(404).json({ error: 'Пользователь не найден' });
+  const flag = req.body?.platformAdmin ? 1 : 0;
+  db.prepare('UPDATE users SET platform_admin = ? WHERE id = ?').run(flag, u.id);
+  audit(u.company_id, req.user.name, null, 'admin.platform',
+    `${u.username}: ${flag ? 'выдан' : 'снят'} доступ админ-панели`);
+  res.json({ ok: true, platformAdmin: !!flag });
 });
 
 // ---------- сотрудники (только директор) ----------

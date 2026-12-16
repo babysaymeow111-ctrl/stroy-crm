@@ -2635,6 +2635,34 @@ tbody tr:hover {
   font-size: 13px;
 }
 
+/* ссылка на документацию под ссылкой на APK */
+.docs-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 6px;
+  color: #587950;
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.docs-link:hover {
+  text-decoration: underline;
+}
+
+.sidebar-apk .docs-link {
+  justify-content: flex-start;
+  font-size: 12px;
+  color: #a9c2a4;
+}
+
+.pwa-banner .pwa-docs {
+  color: #fff;
+  font-size: 13px;
+  text-decoration: underline;
+  opacity: 0.85;
+}
+
 /* список возможностей в карточках тарифов */
 .tariff-features {
   margin: 8px 0 0;

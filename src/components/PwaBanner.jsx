@@ -38,6 +38,9 @@ export default function PwaBanner() {
           <a className="pwa-action" href="/stroycrm.apk" download="stroycrm.apk">
             Скачать APK
           </a>
+          <a className="pwa-docs" href="/docs/index.html" target="_blank" rel="noopener">
+            Документация
+          </a>
         </>
       ) : (
         <>

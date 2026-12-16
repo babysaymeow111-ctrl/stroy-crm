@@ -78,6 +78,14 @@ a {
   justify-content: space-between;
 }
 
+/* список разделов занимает всё доступное место и прокручивается,
+   а ссылки на приложение и документацию прижаты к низу сайдбара */
+.sidebar > div:first-child {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .brand {
   display: flex;
   align-items: center;

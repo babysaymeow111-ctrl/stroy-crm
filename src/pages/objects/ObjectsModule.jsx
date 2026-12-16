@@ -174,7 +174,7 @@ export default function ObjectsModule() {
             if (e.target === e.currentTarget) setShowForm(false);
           }}
         >
-          <div className="modal">
+          <div className="modal" style={{ maxWidth: 640 }}>
             <h2 className="modal-title">Новый объект</h2>
             <div className="form-grid">
               <label className="field">

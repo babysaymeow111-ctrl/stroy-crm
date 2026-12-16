@@ -173,7 +173,7 @@ export default function PurchasesModule() {
             if (e.target === e.currentTarget) setShowForm(false);
           }}
         >
-          <div className="modal">
+          <div className="modal" style={{ maxWidth: 640 }}>
             <h2 className="modal-title">Новая заявка на закупку</h2>
             <div className="form-grid">
               <label className="field">

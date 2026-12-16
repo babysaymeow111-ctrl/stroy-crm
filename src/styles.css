@@ -1373,6 +1373,12 @@ tbody tr:hover {
   gap: 0 16px;
 }
 
+/* колонки сетки не шире контейнера: иначе поля с длинными
+   подсказками (min-content) распирают модалку и режутся справа */
+.form-grid > .field {
+  min-width: 0;
+}
+
 .form-grid .field:first-child {
   grid-column: 1 / -1;
 }

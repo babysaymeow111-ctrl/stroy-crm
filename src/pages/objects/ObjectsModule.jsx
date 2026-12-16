@@ -218,7 +218,15 @@ export default function ObjectsModule() {
               </label>
               <LeadSelect
                 value={form.leadId}
-                onChange={(v) => setField('leadId', v)}
+                onChange={(v, lead) =>
+                  setForm((f) => ({
+                    ...f,
+                    leadId: v,
+                    // название объекта и заказчик подтягиваются из заявки
+                    name: lead ? lead.object || lead.title : f.name,
+                    comment: lead && lead.client ? lead.client : f.comment,
+                  }))
+                }
               />
             </div>
             <div className="modal-actions">

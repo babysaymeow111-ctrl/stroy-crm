@@ -235,7 +235,14 @@ export default function PurchasesModule() {
               </label>
               <LeadSelect
                 value={form.leadId}
-                onChange={(v) => setField('leadId', v)}
+                onChange={(v, lead) =>
+                  setForm((f) => ({
+                    ...f,
+                    leadId: v,
+                    // объект подтягивается из заявки
+                    object: lead && lead.object ? lead.object : f.object,
+                  }))
+                }
               />
             </div>
             <div className="modal-actions">

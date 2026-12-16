@@ -6,8 +6,12 @@ $wacs = Join-Path (Split-Path -Parent $repo) 'tools\win-acme\wacs.exe'
 $certs = Join-Path (Split-Path -Parent $repo) 'tools\certs'
 $ossl = 'C:\Program Files\Git\usr\bin\openssl.exe'
 
-# 1. продление (если до истечения меньше 30 дней — win-acme решает сам по своим настройкам)
+# 1. продление через win-acme (если до истечения меньше 30 дней — решает сам).
+#    Дополнительно выпускаем сертификат способом HTTP-01 (issue-cert-http.mjs)
+#    сразу на все три имени: stroycrm-pro.ru, www и admin. В хранилище win-acme
+#    имени admin нет, поэтому его PEM-файлы важнее — они копируются в шаг 3.
 & $wacs --renew --baseuri 'https://acme-v02.api.letsencrypt.org/directory' --accepttos | Out-Null
+node (Join-Path $PSScriptRoot 'issue-cert-http.mjs') | Out-Null
 
 # 2. win-acme пишет PFX со старым шифром (RC2), который Node не читает —
 #    переэкспортируем в современный PFX и достаём PEM
@@ -26,10 +30,19 @@ $crt = Join-Path $certs 'stroycrm-pro.ru.crt'
 & $ossl pkcs12 -in $tmp -clcerts -nokeys -out $crt -passin pass:stroycrm 2>$null | Out-Null
 Remove-Item $tmp -ErrorAction SilentlyContinue
 
-# 3. полная цепочка: лист + промежуточный YR2 + Root YR + ISRG Root X1
+# 3. полная цепочка: если issue-cert-http.mjs успешно выпустил сертификат на все
+#    имена (deploy\certs\fullchain.pem — уже полная цепочка), берём его;
+#    иначе старая схема из PFX win-acme
 $full = Join-Path $certs 'stroycrm-pro.ru-fullchain.crt'
-Get-Content $crt, (Join-Path $certs 'int-yr2.pem'), (Join-Path $certs 'root-yr.pem'), (Join-Path $certs 'isrgrootx1.pem') |
-  Set-Content $full
+$httpFull = Join-Path $PSScriptRoot 'certs\fullchain.pem'
+$httpKey = Join-Path $PSScriptRoot 'certs\privkey.pem'
+if (Test-Path $httpFull) {
+  Copy-Item $httpFull $full -Force
+  if (Test-Path $httpKey) { Copy-Item $httpKey $key -Force }
+} else {
+  Get-Content $crt, (Join-Path $certs 'int-yr2.pem'), (Join-Path $certs 'root-yr.pem'), (Join-Path $certs 'isrgrootx1.pem') |
+    Set-Content $full
+}
 
 # 4. перезапуск сервера, чтобы он подхватил новый сертификат
 Get-Process node -ErrorAction SilentlyContinue |

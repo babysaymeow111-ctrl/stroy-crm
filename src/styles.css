@@ -76,6 +76,11 @@ a {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  /* сайдбар закреплён в зоне видимости: ссылки на приложение и
+     документацию всегда прижаты к низу экрана */
+  position: sticky;
+  top: 0;
+  height: 100vh;
 }
 
 /* список разделов занимает всё доступное место и прокручивается,

@@ -109,7 +109,7 @@ function audit(companyId, userName, leadId, action, details = '') {
 
 // ---------- разрешения (роли + свои роли компании) ----------
 // Разрешение = id модуля или специальный раздел. Директор имеет все.
-const SPECIAL_PERMS = ['employees', 'settings', 'automation', 'analytics', 'documents', 'manage_leads'];
+const SPECIAL_PERMS = ['employees', 'settings', 'automation', 'analytics', 'documents', 'manage_leads', 'director'];
 const ALL_PERMS = [
   'accounting', 'sales', 'legal', 'construction',
   'estimates', 'purchases', 'objects',
@@ -152,6 +152,9 @@ function permsFor(user, company) {
       .get(user.role_id, user.company_id);
     perms = r ? JSON.parse(r.perms || '[]') : ROLE_PERMS[user.role] || [];
   } else perms = ROLE_PERMS[user.role] || [];
+  // «Права директора»: галочка даёт все возможности директора,
+  // остальные разрешения ролей при этом не меняются
+  if (perms.includes('director')) perms = ALL_PERMS.slice();
   let mods = [];
   try {
     mods = JSON.parse(company.modules || '[]');

@@ -849,10 +849,23 @@ app.post('/api/leads/:id/documents', auth, (req, res) => {
 
   const base64 = String(dataUrl).includes(',') ? String(dataUrl).split(',')[1] : dataUrl;
 
-  // DAE — промежуточный формат: сохраняем только результат конверсии в GLB
-  if (ext === '.dae') {
-    const { glb } = daeToGlb(Buffer.from(base64, 'base64').toString('utf8'), null);
-    return res.json(publicDoc(saveGlbDocument(lead, req.user, name.trim().replace(/\.dae$/i, '') + '.glb', glb)));
+  // DAE и ZIP — промежуточные форматы: сохраняем только результат конверсии в GLB
+  if (ext === '.dae' || ext === '.zip') {
+    const buf = Buffer.from(base64, 'base64');
+    const tmp = ext === '.zip' ? join(UPLOADS_DIR, '.tmp-' + crypto.randomUUID() + '.zip') : null;
+    try {
+      if (tmp) {
+        writeFileSync(tmp, buf);
+        const doc = storeDaeOrZipDocument(lead, req.user, tmp, '.zip', name.trim());
+        return res.json(publicDoc(doc));
+      }
+      const { glb } = daeToGlb(buf.toString('utf8'), null);
+      return res.json(publicDoc(saveGlbDocument(lead, req.user, name.trim().replace(/\.dae$/i, '') + '.glb', glb)));
+    } catch (e) {
+      return res.status(e.status || 500).json({ error: e.message || 'Не удалось конвертировать файл' });
+    } finally {
+      if (tmp) rmSync(tmp, { force: true });
+    }
   }
 
   const id = crypto.randomUUID();
@@ -897,8 +910,8 @@ function saveGlbDocument(lead, user, glbName, glb) {
 
 // DAE и ZIP (внутри .dae + папка textures) → только GLB.
 // Текстуры берутся из папки рядом с DAE ('./textures/...'), если есть.
-function storeDaeOrZipDocument(lead, user, filePath, ext) {
-  const glbName = basename(filePath).replace(/\.(dae|zip)$/i, '') + '.glb';
+function storeDaeOrZipDocument(lead, user, filePath, ext, displayName) {
+  const glbName = String(displayName || basename(filePath)).replace(/\.(dae|zip)$/i, '') + '.glb';
   if (ext === '.dae') {
     const { glb } = daeToGlb(readFileSync(filePath, 'utf8'), dirname(filePath));
     return saveGlbDocument(lead, user, glbName, glb);

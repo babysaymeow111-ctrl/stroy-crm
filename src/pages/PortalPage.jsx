@@ -185,7 +185,7 @@ export default function PortalPage({ token }) {
                     <div className="doc-meta">{d.uploadedBy}</div>
                   </div>
                   <div className="doc-actions">
-                    {/\.glb$/i.test(d.name) && (
+                    {/\.(glb|bimx)$/i.test(d.name) && (
                       <button
                         className="btn-secondary"
                         onClick={() => setViewerDoc(d)}
@@ -211,8 +211,8 @@ export default function PortalPage({ token }) {
               ))}
             </div>
             <p className="portal-hint">
-              Файл .bimx открывается в бесплатной программе BIMx от Graphisoft —
-              это и есть прогулка по объекту; .glb смотрят прямо в браузере.
+              Прогулку по объекту смотрите прямо в браузере — кнопка «3D-прогулка»
+              у файлов .bimx и .glb.
             </p>
           </section>
         )}
@@ -351,6 +351,7 @@ export default function PortalPage({ token }) {
               <BimViewer
                 path={`/portal/${encodeURIComponent(token)}/files/${viewerDoc.id}`}
                 withAuth={false}
+                format={/\.bimx$/i.test(viewerDoc.name) ? 'bimx' : 'glb'}
               />
             </div>
           </div>

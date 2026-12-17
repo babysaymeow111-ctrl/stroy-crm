@@ -776,7 +776,7 @@ export default function LeadPanel({
                   </div>
                 </div>
                 <div className="doc-actions">
-                  {/\.glb$/i.test(doc.name) && (
+                  {/\.(glb|bimx)$/i.test(doc.name) && (
                     <button
                       className="icon-btn"
                       title="3D-прогулка по объекту"
@@ -910,7 +910,10 @@ export default function LeadPanel({
               </button>
             </div>
             <div style={{ flex: 1, minHeight: 0 }}>
-              <BimViewer path={`/documents/${viewerDoc.id}/file`} />
+              <BimViewer
+                path={`/documents/${viewerDoc.id}/file`}
+                format={/\.bimx$/i.test(viewerDoc.name) ? 'bimx' : 'glb'}
+              />
             </div>
           </div>
         </div>

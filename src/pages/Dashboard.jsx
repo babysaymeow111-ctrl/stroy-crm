@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { modules } from '../modules.js';
 import { useAuth } from '../auth/AuthContext.jsx';
-import { canAccess } from '../data/store.js';
+import { canAccess, canPerm } from '../data/store.js';
 import { fetchStats } from '../api/leadsApi.js';
 import Icon from '../components/Icon.jsx';
 import { exportExcel } from '../utils/exportExcel.js';
@@ -125,7 +125,10 @@ function DirectorStats() {
 
 export default function Dashboard() {
   const { user, company } = useAuth();
-  const isDirector = user.role === 'director';
+  // аналитика и команда видны не только роли-директору, но и своим ролям
+  // с соответствующими разрешениями
+  const seeStats = canPerm(user, 'analytics');
+  const seeTeam = canPerm(user, 'employees');
 
   const cards = modules.filter(
     (m) => m.id !== 'dashboard' && canAccess(user, company, m.id)
@@ -138,12 +141,12 @@ export default function Dashboard() {
           <h1 className="page-title">Обзор</h1>
           <p className="subtitle">
             {company?.name} · модули, подключённые компании
-            {isDirector ? '. Управляйте командой в разделе «Сотрудники».' : '.'}
+            {seeTeam ? '. Управляйте командой в разделе «Сотрудники».' : '.'}
           </p>
         </div>
       </div>
 
-      {isDirector && <DirectorStats />}
+      {seeStats && <DirectorStats />}
 
       <div className="cards-grid">
         {cards.map((m) => (
@@ -161,7 +164,7 @@ export default function Dashboard() {
           </Link>
         ))}
 
-        {isDirector && (
+        {seeTeam && (
           <Link to="/module/employees" className="mod-card">
             <div className="mod-card-icon">
               <Icon name="users" />

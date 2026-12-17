@@ -2,24 +2,14 @@
 import { Capacitor } from '@capacitor/core';
 
 const TOKEN_KEY = 'stroycrm:token';
-const API_BASE_KEY = 'stroycrm:apiBase';
-// Для Android-эмулятора 10.0.2.2 — это localhost хост-машины; на реальном
-// устройстве адрес сервера задаётся в настройках (IP компьютера в сети).
-const DEFAULT_NATIVE_BASE = 'http://10.0.2.2:3001';
+// Продакшн-адрес сервера для мобильного приложения.
+const NATIVE_API_BASE = 'https://stroycrm-pro.ru';
 
 export const isNative = () => Capacitor.isNativePlatform();
 
-// Базовый URL API: в браузере — относительный (proxy/тот же сервер),
-// в мобильном приложении — абсолютный, настраиваемый.
-export const getApiBase = () => {
-  if (!isNative()) return '';
-  return localStorage.getItem(API_BASE_KEY) || DEFAULT_NATIVE_BASE;
-};
-export const setApiBase = (url) => {
-  const clean = String(url || '').trim().replace(/\/+$/, '');
-  if (clean) localStorage.setItem(API_BASE_KEY, clean);
-  else localStorage.removeItem(API_BASE_KEY);
-};
+// Базовый URL API: в браузере — относительный (тот же сервер),
+// в мобильном приложении — абсолютный, продакшн-домен.
+export const getApiBase = () => (isNative() ? NATIVE_API_BASE : '');
 
 export const getToken = () => localStorage.getItem(TOKEN_KEY);
 export const setToken = (t) => localStorage.setItem(TOKEN_KEY, t);
@@ -52,7 +42,7 @@ export async function api(path, { method = 'GET', body } = {}) {
       clearTimeout(timer);
     }
   } catch {
-    const err = new Error('Сервер недоступен. Запустите API (npm run dev в папке server).');
+    const err = new Error('Сервер недоступен. Проверьте подключение к интернету.');
     err.network = true;
     throw err;
   }

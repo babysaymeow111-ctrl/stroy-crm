@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useAuth } from '../auth/AuthContext.jsx';
-import { isNative, getApiBase, setApiBase } from '../api/client.js';
+import { isNative } from '../api/client.js';
 import ApkLink from '../components/ApkLink.jsx';
 
 export default function Login({ onRegister }) {
@@ -10,7 +10,6 @@ export default function Login({ onRegister }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const native = isNative();
-  const [serverUrl, setServerUrl] = useState(() => (native ? getApiBase() : ''));
 
   const submit = async (e) => {
     e.preventDefault();
@@ -74,37 +73,9 @@ export default function Login({ onRegister }) {
           />
         </div>
 
-        {native && (
-          <div className="field">
-            <label htmlFor="login-server">Адрес сервера</label>
-            <input
-              id="login-server"
-              value={serverUrl}
-              onChange={(e) => setServerUrl(e.target.value)}
-              placeholder="http://192.168.31.137:3001"
-            />
-            <div className="login-hint" style={{ marginTop: 6 }}>
-              IP компьютера с сервером в локальной сети. В эмуляторе Android —{' '}
-              <code>http://10.0.2.2:3001</code>.
-            </div>
-            <button
-              type="button"
-              className="link-btn"
-              style={{ marginTop: 6 }}
-              onClick={() => {
-                setApiBase(serverUrl.trim());
-                location.reload();
-              }}
-            >
-              Применить адрес и перезагрузить
-            </button>
-          </div>
-        )}
-
         {native && companies.length === 0 && !error && (
           <div className="login-hint" style={{ marginBottom: 10 }}>
-            Список компаний пуст — проверьте адрес сервера выше и нажмите
-            «Применить адрес и перезагрузить».
+            Список компаний пуст — зарегистрируйте новую компанию.
           </div>
         )}
 

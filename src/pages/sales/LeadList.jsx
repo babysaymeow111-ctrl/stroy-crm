@@ -90,8 +90,8 @@ export default function LeadList({
           const dept = currentDept(lead);
           const editable = canEditLead(lead, currentUser);
           const dl = deadlineInfo(lead);
-          const showOwner =
-            isDirector && currentUser && lead.ownerUsername !== currentUser.username;
+          // директор переназначает любую заявку, в том числе свою
+          const showOwner = isDirector && !!currentUser;
           return (
             <tr
               key={lead.id}

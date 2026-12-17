@@ -340,6 +340,7 @@ export default function SalesModule() {
           canUpload={canUploadDocs(user)}
           currentUser={user}
           onDocsChanged={reload}
+          onReassign={isDirector ? reassign : null}
           onClose={() => setSelectedId(null)}
         />
       </div>

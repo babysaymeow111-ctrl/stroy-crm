@@ -480,6 +480,7 @@ export default function LeadPanel({
   canUpload = false,
   currentUser,
   onDocsChanged,
+  onReassign = null,
   onClose,
 }) {
   const [docs, setDocs] = useState([]);
@@ -493,6 +494,16 @@ export default function LeadPanel({
   const fileRef = useRef(null);
 
   const leadId = lead ? lead.id : null;
+
+  // директор видит список сотрудников с разрешением «Заявки» для переноса
+  const isDirectorUser = canPerm(currentUser, 'director');
+  const [reassignTargets, setReassignTargets] = useState([]);
+  useEffect(() => {
+    if (!isDirectorUser) return;
+    api('/employees')
+      .then(setReassignTargets)
+      .catch(() => setReassignTargets([]));
+  }, [isDirectorUser]);
 
   const reloadAll = useCallback(() => {
     if (!leadId) return;
@@ -622,7 +633,27 @@ export default function LeadPanel({
           <dl className="panel-details">
             <div>
               <dt>Продавец</dt>
-              <dd>{lead.ownerName}</dd>
+              <dd>
+                {isDirectorUser && onReassign && reassignTargets.length > 0 ? (
+                  <select
+                    className="status-select"
+                    value={lead.ownerUsername}
+                    onChange={(e) => onReassign(lead.id, e.target.value)}
+                    aria-label="Ответственный продавец"
+                    title="Передать заявку другому сотруднику"
+                  >
+                    {reassignTargets
+                      .filter((s) => (s.perms || []).includes('manage_leads'))
+                      .map((s) => (
+                        <option key={s.username} value={s.username}>
+                          {s.name}
+                        </option>
+                      ))}
+                  </select>
+                ) : (
+                  lead.ownerName
+                )}
+              </dd>
             </div>
             <div>
               <dt>Клиент</dt>

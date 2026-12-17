@@ -15,7 +15,11 @@ import { DEPARTMENTS, STATUS_DEPT } from './handoff.js';
 
 // лимит одного файла (сервер тоже проверяет)
 export const DOC_MAX_SIZE = 2 * 1024 * 1024;
-export const DOC_ACCEPT = '.pdf,.xls,.xlsx,.doc,.docx';
+// BIMx-прогулки и 3D-модели бывают тяжёлыми — для них отдельный лимит
+export const DOC_MAX_SIZE_BIG = 150 * 1024 * 1024;
+export const DOC_ACCEPT = '.pdf,.xls,.xlsx,.doc,.docx,.bimx,.glb';
+export const maxDocSizeFor = (name) =>
+  /\.(bimx|glb)$/i.test(String(name || '')) ? DOC_MAX_SIZE_BIG : DOC_MAX_SIZE;
 
 export function formatSize(bytes) {
   if (bytes < 1024) return bytes + ' Б';
@@ -28,6 +32,11 @@ export function formatSize(bytes) {
 // может ли пользователь редактировать заявку
 export function canEditLead(lead, user) {
   if (!user || !lead) return false;
+  if (Array.isArray(user.perms)) {
+    if (user.perms.includes('manage_leads')) return true;
+    if (lead.ownerUsername === user.username) return true;
+    return !!user.role && STATUS_DEPT[lead.status] === user.role;
+  }
   if (user.role === 'director') return true;
   if (lead.ownerUsername === user.username) return true;
   // заявка «у отдела» — её сотрудники тоже могут редактировать
@@ -37,12 +46,17 @@ export function canEditLead(lead, user) {
 // документы прикрепляют юристы, бухгалтеры и директор
 export function canUploadDocs(user) {
   if (!user) return false;
+  if (Array.isArray(user.perms)) return user.perms.includes('documents');
   return user.role === 'director' || user.role === 'legal' || user.role === 'accounting';
 }
 
 // что видит продавец: только свои заявки; директор — все
 export function leadsForSales(leads, user) {
   if (!user) return [];
+  if (Array.isArray(user.perms)) {
+    if (user.perms.includes('manage_leads')) return leads;
+    return leads.filter((l) => l.ownerUsername === user.username);
+  }
   if (user.role === 'director') return leads;
   return leads.filter((l) => l.ownerUsername === user.username);
 }

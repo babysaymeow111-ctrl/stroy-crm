@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
+import { canPerm } from '../data/store.js';
 import Icon from '../components/Icon.jsx';
 
 const EVENT_LABELS = {
@@ -44,7 +45,7 @@ function fmtTime(iso) {
 
 export default function Automation() {
   const { user } = useAuth();
-  const isDirector = user.role === 'director';
+  const isDirector = canPerm(user, 'automation');
   const [rules, setRules] = useState([]);
   const [log, setLog] = useState([]);
   const [error, setError] = useState('');

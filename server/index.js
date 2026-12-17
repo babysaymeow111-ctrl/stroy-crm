@@ -18,7 +18,11 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3001;
 const JWT_SECRET = process.env.JWT_SECRET || 'stroycrm-dev-secret-change-me';
 const DOC_MAX_SIZE = 2 * 1024 * 1024; // 2 МБ
-const DOC_ACCEPT = ['.pdf', '.xls', '.xlsx', '.doc', '.docx'];
+// BIMx-прогулки и 3D-модели бывают тяжёлыми — для них отдельный лимит
+const DOC_MAX_SIZE_BIG = 150 * 1024 * 1024; // 150 МБ
+const maxDocSize = (name) =>
+  /\.(bimx|glb)$/i.test(String(name || '')) ? DOC_MAX_SIZE_BIG : DOC_MAX_SIZE;
+const DOC_ACCEPT = ['.pdf', '.xls', '.xlsx', '.doc', '.docx', '.bimx', '.glb'];
 
 // какой отдел ведёт статус заявки (серверная копия правила из фронта)
 const STATUS_DEPT = {
@@ -46,7 +50,7 @@ seedIfEmpty();
 
 const app = express();
 app.use(cors());
-app.use(express.json({ limit: '4mb' }));
+app.use(express.json({ limit: '200mb' }));
 
 // ---------- HTTPS / Let's Encrypt ----------
 // файлы HTTP-01 челленджей win-acme (валидация webdir), отдаём через Express
@@ -102,7 +106,7 @@ function audit(companyId, userName, leadId, action, details = '') {
 
 // ---------- разрешения (роли + свои роли компании) ----------
 // Разрешение = id модуля или специальный раздел. Директор имеет все.
-const SPECIAL_PERMS = ['employees', 'settings', 'automation', 'analytics', 'documents'];
+const SPECIAL_PERMS = ['employees', 'settings', 'automation', 'analytics', 'documents', 'manage_leads'];
 const ALL_PERMS = [
   'accounting', 'sales', 'legal', 'construction',
   'estimates', 'purchases', 'objects',
@@ -113,12 +117,27 @@ const ROLE_PERMS = {
   director: ALL_PERMS,
   sales: ['sales', 'objects'],
   accounting: ['accounting', 'estimates', 'objects', 'documents'],
-  construction: ['construction', 'purchases', 'objects'],
+  construction: ['construction', 'purchases', 'objects', 'documents'],
   legal: ['legal', 'objects', 'documents'],
   supply: ['estimates', 'purchases', 'objects'],
 };
 // Базовые роли (строка users.role); своя роль хранится в users.role_id.
 const KNOWN_ROLES = ['director', 'sales', 'accounting', 'construction', 'supply', 'legal'];
+
+// Миграция разрешений: своим «директорским» ролям (полный набор прежних прав)
+// добавляем право управления заявками, чтобы перенос заявок работал и у них.
+{
+  const rows = db.prepare('SELECT id, perms FROM custom_roles').all();
+  const upd = db.prepare('UPDATE custom_roles SET perms = ? WHERE id = ?');
+  for (const r of rows) {
+    let perms = [];
+    try { perms = JSON.parse(r.perms || '[]'); } catch { perms = []; }
+    const directorLevel =
+      !perms.includes('manage_leads') &&
+      ALL_PERMS.filter((p) => p !== 'manage_leads').every((p) => perms.includes(p));
+    if (directorLevel) upd.run(JSON.stringify([...perms, 'manage_leads']), r.id);
+  }
+}
 // Разрешения пользователя: своя роль (role_id) переопределяет встроенную.
 // Модули, выключенные в настройках компании, разрешений не дают.
 function permsFor(user, company) {
@@ -158,7 +177,7 @@ function canAccess(user, company, moduleId) {
 }
 
 function canEditLead(lead, user) {
-  if (user.role === 'director') return true;
+  if ((user.perms || []).includes('manage_leads')) return true;
   if (lead.owner === user.username) return true;
   return STATUS_DEPT[lead.status] === user.role;
 }
@@ -674,13 +693,13 @@ app.post('/api/leads', auth, (req, res) => {
   }
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
-  let owner = req.user.role === 'director' && b.owner ? b.owner : req.user.username;
+  let owner = hasPerm(req, 'manage_leads') && b.owner ? b.owner : req.user.username;
   // автораспределение (роадмап 2.0): директор создаёт заявку без ответственного —
   // распределяем между продавцами выбранным способом (очередь или наименьшая загрузка).
   // на тарифах без автоматизаций (features.automation) не распределяем
   const auto = getAutomation(req.company);
   if (
-    req.user.role === 'director' &&
+    hasPerm(req, 'manage_leads') &&
     tarFeatures(req.company).automation &&
     auto.autoAssign !== false &&
     !b.owner
@@ -717,8 +736,10 @@ app.patch('/api/leads/:id', auth, (req, res) => {
   }
   // директор может передать заявку другому продавцу
   if (b.owner !== undefined) {
-    if (req.user.role !== 'director') {
-      return res.status(403).json({ error: 'Передать заявку может только директор' });
+    if (!hasPerm(req, 'manage_leads')) {
+      return res.status(403).json({
+        error: 'Перенос заявок доступен сотрудникам с правом «Заявки: все и перенос»',
+      });
     }
     const target = db.prepare(
       `SELECT * FROM users WHERE company_id = ? AND username = ? AND role = 'sales'`
@@ -773,7 +794,7 @@ app.delete('/api/leads/:id', auth, (req, res) => {
     'SELECT * FROM leads WHERE id = ? AND company_id = ?'
   ).get(req.params.id, req.user.company_id);
   if (!lead) return res.status(404).json({ error: 'Заявка не найдена' });
-  if (req.user.role !== 'director' && lead.owner !== req.user.username) {
+  if (!hasPerm(req, 'manage_leads') && lead.owner !== req.user.username) {
     return res.status(403).json({ error: 'Удалить может автор или директор' });
   }
   const docs = db.prepare('SELECT stored_path FROM documents WHERE lead_id = ?').all(lead.id);
@@ -807,8 +828,12 @@ app.post('/api/leads/:id/documents', auth, (req, res) => {
   const { name, mime, size, dataUrl } = req.body || {};
   if (!name?.trim() || !dataUrl) return res.status(400).json({ error: 'Файл не передан' });
   const ext = DOC_ACCEPT.find((e) => name.toLowerCase().endsWith(e));
-  if (!ext) return res.status(400).json({ error: 'Допустимые форматы: PDF, Excel, Word' });
-  if (size > DOC_MAX_SIZE) return res.status(400).json({ error: 'Файл больше 2 МБ' });
+  if (!ext) return res.status(400).json({ error: 'Допустимые форматы: PDF, Excel, Word, BIMx, GLB' });
+  if (size > maxDocSize(name)) {
+    return res
+      .status(400)
+      .json({ error: maxDocSize(name) === DOC_MAX_SIZE_BIG ? 'Файл больше 150 МБ' : 'Файл больше 2 МБ' });
+  }
 
   // квота хранилища по тарифу (батч 7)
   const tar = tariffOf(req.company);
@@ -842,10 +867,15 @@ function storeDocument(lead, user, filePath) {
   }
   const ext = extname(filePath).toLowerCase();
   if (!DOC_ACCEPT.includes(ext)) {
-    throw { status: 400, message: 'Допустимые форматы: PDF, Excel, Word' };
+    throw { status: 400, message: 'Допустимые форматы: PDF, Excel, Word, BIMx, GLB' };
   }
   const size = statSync(filePath).size;
-  if (size > DOC_MAX_SIZE) throw { status: 400, message: 'Файл больше 2 МБ' };
+  if (size > maxDocSize(filePath)) {
+    throw {
+      status: 400,
+      message: maxDocSize(filePath) === DOC_MAX_SIZE_BIG ? 'Файл больше 150 МБ' : 'Файл больше 2 МБ',
+    };
+  }
 
   // квота хранилища по тарифу (батч 7)
   const tar = tariffOf(db.prepare('SELECT tariff FROM companies WHERE id = ?').get(user.company_id) || {});
@@ -860,6 +890,8 @@ function storeDocument(lead, user, filePath) {
   copyFileSync(filePath, storedPath);
   const mime =
     ext === '.pdf' ? 'application/pdf'
+    : ext === '.glb' ? 'model/gltf-binary'
+    : ext === '.bimx' ? 'application/octet-stream'
     : ext === '.xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     : ext === '.xls' ? 'application/vnd.ms-excel'
     : ext === '.docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
@@ -941,7 +973,7 @@ app.delete('/api/leads/:id/documents/:docId', auth, (req, res) => {
     'SELECT * FROM documents WHERE id = ? AND company_id = ? AND lead_id = ?'
   ).get(req.params.docId, req.user.company_id, req.params.id);
   if (!doc) return res.status(404).json({ error: 'Документ не найден' });
-  if (req.user.role !== 'director' && doc.uploaded_by !== req.user.name) {
+  if (!hasPerm(req, 'documents') && doc.uploaded_by !== req.user.name) {
     return res.status(403).json({ error: 'Удалить может автор файла или директор' });
   }
   if (existsSync(doc.stored_path)) rmSync(doc.stored_path);
@@ -1030,7 +1062,7 @@ app.delete('/api/photos/:photoId', auth, (req, res) => {
     'SELECT * FROM photo_reports WHERE id = ? AND company_id = ?'
   ).get(req.params.photoId, req.user.company_id);
   if (!photo) return res.status(404).json({ error: 'Фото не найдено' });
-  if (req.user.role !== 'director' && photo.author !== req.user.name) {
+  if (!hasPerm(req, 'construction') && photo.author !== req.user.name) {
     return res.status(403).json({ error: 'Удалить может автор фото или директор' });
   }
   if (existsSync(photo.stored_path)) rmSync(photo.stored_path);
@@ -1366,6 +1398,9 @@ app.get('/api/portal/:token', (req, res) => {
     'SELECT * FROM portal_payments WHERE lead_id = ? ORDER BY created_at'
   ).all(lead.id);
   const stageIndex = portalStageIndex(lead.status);
+  const docs = db
+    .prepare('SELECT * FROM documents WHERE lead_id = ? ORDER BY created_at')
+    .all(lead.id);
   res.json({
     company: company.name,
     lead: {
@@ -1379,7 +1414,27 @@ app.get('/api/portal/:token', (req, res) => {
     messages: messages.map(publicPortalMessage),
     signature: signature ? { name: signature.signer_name, at: signature.created_at } : null,
     payments: payments.map((p) => ({ amount: p.amount, method: p.method, status: p.status, at: p.created_at })),
+    documents: docs.map(publicDoc),
   });
+});
+
+// Файл заявки из портала клиента: схемы (pdf), BIMx-прогулка, 3D-модель.
+// Доступ по токену портала, без входа в CRM.
+app.get('/api/portal/:token/files/:docId', (req, res) => {
+  const ctx = getPortal(req.params.token);
+  if (!ctx) return res.status(404).json({ error: 'Ссылка недействительна' });
+  const doc = db
+    .prepare('SELECT * FROM documents WHERE id = ? AND lead_id = ?')
+    .get(req.params.docId, ctx.lead.id);
+  if (!doc || !existsSync(doc.stored_path)) {
+    return res.status(404).json({ error: 'Файл не найден' });
+  }
+  res.setHeader('Content-Type', doc.mime || 'application/octet-stream');
+  res.setHeader(
+    'Content-Disposition',
+    `inline; filename*=UTF-8''${encodeURIComponent(doc.name)}`
+  );
+  res.sendFile(doc.stored_path);
 });
 
 // клиент пишет в чат

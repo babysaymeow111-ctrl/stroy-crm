@@ -11,7 +11,9 @@ import {
 } from '../api/leadsApi.js';
 import { docFileUrl, photoFileUrl, api } from '../api/client.js';
 import { TEMPLATES, downloadTemplate } from './docTemplates.js';
-import { formatSize, DOC_ACCEPT, DOC_MAX_SIZE } from '../data/leads.js';
+import { formatSize, DOC_ACCEPT, maxDocSizeFor } from '../data/leads.js';
+import { canPerm } from '../data/store.js';
+import BimViewer from './BimViewer.jsx';
 import { statusInfo } from '../pages/sales/leadStatus.jsx';
 import Icon from './Icon.jsx';
 
@@ -486,6 +488,7 @@ export default function LeadPanel({
   const [error, setError] = useState('');
   const [dragOver, setDragOver] = useState(false);
   const [packBusy, setPackBusy] = useState(false);
+  const [viewerDoc, setViewerDoc] = useState(null);
   const fileRef = useRef(null);
 
   const leadId = lead ? lead.id : null;
@@ -536,8 +539,9 @@ export default function LeadPanel({
   const handleFile = async (file) => {
     if (!file) return;
     setError('');
-    if (file.size > DOC_MAX_SIZE) {
-      setError(`Файл больше ${formatSize(DOC_MAX_SIZE)} — выберите поменьше.`);
+    const lim = maxDocSizeFor(file.name);
+    if (file.size > lim) {
+      setError(`Файл больше ${formatSize(lim)} — выберите поменьше.`);
       return;
     }
     try {
@@ -590,7 +594,7 @@ export default function LeadPanel({
 
   const canDeleteDoc = (doc) =>
     currentUser &&
-    (currentUser.role === 'director' || doc.uploadedBy === currentUser.name);
+    (canPerm(currentUser, 'documents') || doc.uploadedBy === currentUser.name);
 
   const status = statusInfo(lead.status);
 
@@ -755,7 +759,7 @@ export default function LeadPanel({
                 Прикрепить файл
               </button>
               <span className="doc-hint">
-                PDF, Excel, Word — до {formatSize(DOC_MAX_SIZE)}
+                PDF, Excel, Word, BIMx, GLB — до 2 МБ (BIMx и GLB — до 150 МБ)
               </span>
             </div>
           )}
@@ -772,6 +776,31 @@ export default function LeadPanel({
                   </div>
                 </div>
                 <div className="doc-actions">
+                  {/\.glb$/i.test(doc.name) && (
+                    <button
+                      className="icon-btn"
+                      title="3D-прогулка по объекту"
+                      onClick={() => setViewerDoc(doc)}
+                    >
+                      <Icon name="cube" />
+                    </button>
+                  )}
+                  {/\.pdf$/i.test(doc.name) && (
+                    <button
+                      className="icon-btn"
+                      title="Открыть схему"
+                      onClick={async () => {
+                        try {
+                          const u = await docFileUrl(doc.id);
+                          window.open(u, '_blank');
+                        } catch (e) {
+                          setError(e.message);
+                        }
+                      }}
+                    >
+                      <Icon name="file" />
+                    </button>
+                  )}
                   <button
                     className="icon-btn"
                     title="Скачать"
@@ -850,6 +879,42 @@ export default function LeadPanel({
           </div>
         </section>
       </div>
+
+      {viewerDoc && (
+        <div
+          className="modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setViewerDoc(null);
+          }}
+        >
+          <div
+            className="modal"
+            style={{
+              maxWidth: 980,
+              width: '94vw',
+              height: '78vh',
+              display: 'flex',
+              flexDirection: 'column',
+            }}
+          >
+            <div className="panel-head">
+              <div className="panel-title-wrap">
+                <h2 className="panel-title">3D-прогулка: {viewerDoc.name}</h2>
+              </div>
+              <button
+                className="icon-btn"
+                title="Закрыть"
+                onClick={() => setViewerDoc(null)}
+              >
+                ✕
+              </button>
+            </div>
+            <div style={{ flex: 1, minHeight: 0 }}>
+              <BimViewer path={`/documents/${viewerDoc.id}/file`} />
+            </div>
+          </div>
+        </div>
+      )}
     </aside>
   );
 }

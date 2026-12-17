@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { LEAD_STATUS, statusInfo } from './leadStatus.jsx';
 import { leadsForSales, canUploadDocs } from '../../data/leads.js';
+import { canPerm } from '../../data/store.js';
 import {
   fetchLeads,
   createLeadApi,
@@ -135,7 +136,7 @@ export default function SalesModule() {
     return c;
   }, [leads]);
 
-  const isDirector = user.role === 'director';
+  const isDirector = canPerm(user, 'manage_leads');
 
   // быстрый ввод: черновик из письма/звонка → форма с подтверждением
   const applyQuickDraft = (draft) => {

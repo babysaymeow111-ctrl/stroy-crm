@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../api/client.js';
+import { api, getApiBase } from '../api/client.js';
+import BimViewer from '../components/BimViewer.jsx';
 
 const STATUS_LABELS = {
   new: 'Новая', work: 'В работе', legal: 'У юриста', quote: 'Смета отправлена',
@@ -26,7 +27,11 @@ export default function PortalPage({ token }) {
   const [showSign, setShowSign] = useState(false);
   const [payAmount, setPayAmount] = useState('');
   const [showPay, setShowPay] = useState(false);
+  const [viewerDoc, setViewerDoc] = useState(null);
   const chatRef = useRef(null);
+
+  const fileUrl = (docId) =>
+    getApiBase() + `/api/portal/${encodeURIComponent(token)}/files/${docId}`;
 
   const reload = useCallback(() => {
     api(`/portal/${encodeURIComponent(token)}`)
@@ -169,6 +174,49 @@ export default function PortalPage({ token }) {
           </form>
         </section>
 
+        {(data.documents || []).length > 0 && (
+          <section className="portal-section">
+            <h2>Документы и прогулка по объекту</h2>
+            <div className="doc-list">
+              {data.documents.map((d) => (
+                <div className="doc-row" key={d.id}>
+                  <div className="doc-info">
+                    <div className="doc-name">{d.name}</div>
+                    <div className="doc-meta">{d.uploadedBy}</div>
+                  </div>
+                  <div className="doc-actions">
+                    {/\.glb$/i.test(d.name) && (
+                      <button
+                        className="btn-secondary"
+                        onClick={() => setViewerDoc(d)}
+                      >
+                        3D-прогулка
+                      </button>
+                    )}
+                    {/\.pdf$/i.test(d.name) && (
+                      <a
+                        className="btn-secondary"
+                        href={fileUrl(d.id)}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Открыть
+                      </a>
+                    )}
+                    <a className="btn-secondary" href={fileUrl(d.id)} download={d.name}>
+                      Скачать
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p className="portal-hint">
+              Файл .bimx открывается в бесплатной программе BIMx от Graphisoft —
+              это и есть прогулка по объекту; .glb смотрят прямо в браузере.
+            </p>
+          </section>
+        )}
+
         <section className="portal-section">
           <h2>Документы</h2>
           {data.signature ? (
@@ -269,6 +317,45 @@ export default function PortalPage({ token }) {
           Статус заявки: {STATUS_LABELS[data.lead.status] || data.lead.status}
         </footer>
       </div>
+
+      {viewerDoc && (
+        <div
+          className="modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setViewerDoc(null);
+          }}
+        >
+          <div
+            className="modal"
+            style={{
+              maxWidth: 980,
+              width: '94vw',
+              height: '78vh',
+              display: 'flex',
+              flexDirection: 'column',
+            }}
+          >
+            <div className="panel-head">
+              <div className="panel-title-wrap">
+                <h2 className="panel-title">3D-прогулка: {viewerDoc.name}</h2>
+              </div>
+              <button
+                className="icon-btn"
+                title="Закрыть"
+                onClick={() => setViewerDoc(null)}
+              >
+                ✕
+              </button>
+            </div>
+            <div style={{ flex: 1, minHeight: 0 }}>
+              <BimViewer
+                path={`/portal/${encodeURIComponent(token)}/files/${viewerDoc.id}`}
+                withAuth={false}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

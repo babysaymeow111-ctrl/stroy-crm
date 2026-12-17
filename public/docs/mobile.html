@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Мобильное приложение</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23587950'/%3E%3Ctext x='16' y='22' font-size='17' font-family='sans-serif' fill='white' text-anchor='middle' font-weight='bold'%3E%D0%A1%3C/text%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='2' y='2' width='20' height='20' rx='4' fill='%23050505'/%3E%3Cpath d='M7 17L17 7V11.5L11.5 17H7Z' fill='%23ffffff'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="layout">
   <aside>
     <div class="logo">
-      <div class="logo-mark">С</div>
+      <div class="logo-mark"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="4" fill="#050505"/><path d="M7 17L17 7V11.5L11.5 17H7Z" fill="#ffffff"/></svg></div>
       <div><b>СтройCRM</b><span>Документация для клиентов</span></div>
     </div>
     <nav>
@@ -38,11 +38,7 @@
 <p>APK-файл приложения доступен по ссылке «Скачать приложение для Android» на экране входа и в боковом меню системы: <a href="http://localhost:5173/stroycrm.apk">/stroycrm.apk</a>. Установите файл на телефон (разрешите установку из неизвестных источников, если система спросит).</p>
 
 <h2>Подключение к серверу</h2>
-<p>Приложение работает с тем же сервером, что и веб-версия. Адрес API задаётся в <a href="settings.html">настройках компании</a>:</p>
-<ul>
-  <li>в эмуляторе Android адрес хост-машины — <code>http://10.0.2.2:3001</code>;</li>
-  <li>на реальном телефоне — IP компьютера с сервером в локальной сети, например <code>http://192.168.1.10:3001</code>.</li>
-</ul>
+<p>Приложение работает с тем же сервером, что и веб-версия — <code>https://stroycrm-pro.ru</code>. Адрес зашит в приложение: после установки настраивать ничего не нужно.</p>
 <p>Если сервер недоступен, приложение покажет понятную ошибку, а не зависнет: запросы имеют таймаут 8 секунд.</p>
 
 <h2>Push-уведомления</h2>

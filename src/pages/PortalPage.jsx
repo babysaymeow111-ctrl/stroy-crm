@@ -14,19 +14,11 @@ function fmtTime(iso) {
   });
 }
 
-function fmtMoney(v) {
-  return Number(v).toLocaleString('ru-RU') + ' ₽';
-}
-
 export default function PortalPage({ token }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [msgText, setMsgText] = useState('');
   const [sending, setSending] = useState(false);
-  const [signName, setSignName] = useState('');
-  const [showSign, setShowSign] = useState(false);
-  const [payAmount, setPayAmount] = useState('');
-  const [showPay, setShowPay] = useState(false);
   const [viewerDoc, setViewerDoc] = useState(null);
   const chatRef = useRef(null);
 
@@ -181,7 +173,7 @@ export default function PortalPage({ token }) {
               {data.documents.map((d) => (
                 <div className="doc-row" key={d.id}>
                   <div className="doc-info">
-                    <div className="doc-name">{d.name}</div>
+                    <div className="doc-name">{/\.glb$/i.test(d.name) ? '3D-вид' : d.name}</div>
                     <div className="doc-meta">{d.uploadedBy}</div>
                   </div>
                   <div className="doc-actions">
@@ -212,106 +204,8 @@ export default function PortalPage({ token }) {
                 </div>
               ))}
             </div>
-            <p className="portal-hint">
-              Прогулку по объекту смотрите прямо в браузере — кнопка «3D-прогулка»
-              у файлов .bimx и .glb.
-            </p>
           </section>
         )}
-
-        <section className="portal-section">
-          <h2>Документы</h2>
-          {data.signature ? (
-            <div className="portal-signed">
-              ✅ Подписано: <strong>{data.signature.name}</strong>, {fmtTime(data.signature.at)}
-            </div>
-          ) : showSign ? (
-            <form
-              className="portal-inline-form"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!signName.trim()) return;
-                const ok = await post('sign', { name: signName.trim() });
-                if (ok) {
-                  setShowSign(false);
-                  setSignName('');
-                }
-              }}
-            >
-              <input
-                value={signName}
-                onChange={(e) => setSignName(e.target.value)}
-                placeholder="Имя и фамилия"
-                autoFocus
-              />
-              <button className="btn-primary" type="submit" disabled={sending}>
-                Подписать
-              </button>
-              <button className="btn-secondary" type="button" onClick={() => setShowSign(false)}>
-                Отмена
-              </button>
-            </form>
-          ) : (
-            <button
-              className="btn-secondary"
-              onClick={() => setShowSign(true)}
-              disabled={sending}
-            >
-              ✍️ Подписать онлайн
-            </button>
-          )}
-          <p className="portal-hint">Демо-подпись: менеджер получит уведомление.</p>
-        </section>
-
-        <section className="portal-section">
-          <h2>Оплата</h2>
-          {data.payments.length > 0 && (
-            <ul className="portal-payments">
-              {data.payments.map((p, i) => (
-                <li key={i}>
-                  ✅ {fmtMoney(p.amount)} — СБП, {fmtTime(p.at)}
-                </li>
-              ))}
-            </ul>
-          )}
-          {showPay ? (
-            <form
-              className="portal-inline-form"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const ok = await post('pay', { amount: Number(payAmount) });
-                if (ok) {
-                  setShowPay(false);
-                  setPayAmount('');
-                }
-              }}
-            >
-              <input
-                type="number"
-                min="1"
-                value={payAmount}
-                onChange={(e) => setPayAmount(e.target.value)}
-                placeholder="Сумма, ₽"
-                autoFocus
-              />
-              <button className="btn-primary" type="submit" disabled={sending || !payAmount}>
-                Оплатить
-              </button>
-              <button className="btn-secondary" type="button" onClick={() => setShowPay(false)}>
-                Отмена
-              </button>
-            </form>
-          ) : (
-            <button
-              className="btn-primary"
-              onClick={() => setShowPay(true)}
-              disabled={sending}
-            >
-              💳 Оплатить через СБП
-            </button>
-          )}
-          <p className="portal-hint">Демо-оплата: менеджер получит уведомление.</p>
-        </section>
 
         {error && <div className="login-error">{error}</div>}
 

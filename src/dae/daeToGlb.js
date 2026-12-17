@@ -487,6 +487,45 @@ export function daeToGlb(daeText, texturesDir = null, opts = {}) {
   const texCache = new Map();
   // текстуру подключаем только если в файле есть UV-координаты
   const anyUv = Object.values(geometries).some((g) => g.prims.some((p) => p.uv));
+
+  // внешние стены одним цветом: тонкие по X/Y стены длиной от 1.5 м
+  // на периметре площадки, начинающиеся у уровня земли
+  const extWalls = new Set();
+  {
+    const boxes = new Map();
+    let fx0 = 1e9;
+    let fx1 = -1e9;
+    let fy0 = 1e9;
+    let fy1 = -1e9;
+    for (const [gid, g] of Object.entries(geometries)) {
+      const b = { min: [1e9, 1e9, 1e9], max: [-1e9, -1e9, -1e9] };
+      for (const p of g.prims)
+        for (let i = 0; i < p.pos.length; i++) {
+          const k = i % 3;
+          b.min[k] = Math.min(b.min[k], p.pos[i]);
+          b.max[k] = Math.max(b.max[k], p.pos[i]);
+        }
+      boxes.set(gid, b);
+      fx0 = Math.min(fx0, b.min[0]);
+      fx1 = Math.max(fx1, b.max[0]);
+      fy0 = Math.min(fy0, b.min[1]);
+      fy1 = Math.max(fy1, b.max[1]);
+    }
+    for (const [gid, b] of boxes) {
+      const thX = b.max[0] - b.min[0];
+      const thY = b.max[1] - b.min[1];
+      const thin = thX <= 0.35 ? 'X' : thY <= 0.35 ? 'Y' : null;
+      if (!thin) continue;
+      const len = thin === 'X' ? thY : thX;
+      if (len < 1.5) continue;
+      if (b.min[2] > 1.0) continue;
+      const border =
+        b.min[0] <= fx0 + 0.6 || b.max[0] >= fx1 - 0.6 || b.min[1] <= fy0 + 0.6 || b.max[1] >= fy1 - 0.6;
+      if (border) extWalls.add(gid);
+    }
+  }
+  let extMatIdx = -1;
+
   for (const inst of instances) {
     const geo = geometries[inst.geomId];
     if (!geo || !geo.prims.length) continue;
@@ -515,9 +554,22 @@ export function daeToGlb(daeText, texturesDir = null, opts = {}) {
       const attrs = { POSITION: addAccessor(pos, 5126, 'VEC3', { min, max }), NORMAL: addAccessor(nrm, 5126, 'VEC3') };
       if (prim.uv) attrs.TEXCOORD_0 = addAccessor(prim.uv, 5126, 'VEC2');
 
-      // материал
+      // материал: внешние стены — единый цвет штукатурки
       let matIdx = 0;
-    if (inst.materialId && materials[inst.materialId]) {
+    if (extWalls.has(inst.geomId)) {
+      if (extMatIdx < 0) {
+        gltf.materials.push({
+          doubleSided: true,
+          pbrMetallicRoughness: {
+            baseColorFactor: [0.77, 0.66, 0.37, 1],
+            metallicFactor: 0,
+            roughnessFactor: 0.9,
+          },
+        });
+        extMatIdx = gltf.materials.length - 1;
+      }
+      matIdx = extMatIdx;
+    } else if (inst.materialId && materials[inst.materialId]) {
       const eff = effects[materials[inst.materialId].replace(/^#/, '')];
       const key = materials[inst.materialId];
       if (!matCache.has(key)) {

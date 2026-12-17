@@ -518,7 +518,6 @@ export function daeToGlb(daeText, texturesDir = null, opts = {}) {
       if (!thin) continue;
       const len = thin === 'X' ? thY : thX;
       if (len < 1.5) continue;
-      if (b.min[2] > 1.0) continue;
       const border =
         b.min[0] <= fx0 + 0.6 || b.max[0] >= fx1 - 0.6 || b.min[1] <= fy0 + 0.6 || b.max[1] >= fy1 - 0.6;
       if (border) extWalls.add(gid);

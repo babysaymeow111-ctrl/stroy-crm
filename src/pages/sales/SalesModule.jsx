@@ -93,7 +93,11 @@ export default function SalesModule() {
   };
 
   // директор передаёт заявку другому продавцу
-  const salesUsers = employees.filter((e) => e.role === 'sales');
+  // кому можно передать заявку: sales-сотрудники, директор и все,
+  // у кого есть доступ к модулю «sales» (свои роли)
+  const salesUsers = employees.filter(
+    (e) => e.role === 'sales' || e.role === 'director' || (e.perms || []).includes('sales')
+  );
   const reassign = async (leadId, ownerUsername) => {
     try {
       await patchLead(leadId, { owner: ownerUsername });

@@ -229,6 +229,12 @@ export default function Employees() {
                     >
                       {emp.roleName || roleTitle(emp.role)}
                     </span>
+                    {emp.roleId && !customRoles.some((r) => r.id === emp.roleId) && (
+                      <div className="td-small">
+                        своя роль не найдена — действуют права базовой роли «
+                        {roleTitle(emp.role)}»
+                      </div>
+                    )}
                   </td>
                   <td className="td-actions">
                     {emp.role !== 'director' && (

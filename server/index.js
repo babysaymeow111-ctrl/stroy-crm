@@ -465,7 +465,14 @@ app.get('/api/employees', auth, (req, res) => {
   const users = db.prepare(
     'SELECT * FROM users WHERE company_id = ? ORDER BY created_at'
   ).all(req.user.company_id);
-  res.json(users.map(publicUser));
+  // perms нужны фронту: переназначение заявок доступно не только «sales»
+  res.json(
+    users.map((u) => {
+      const p = publicUser(u);
+      p.perms = permsFor(u, req.company);
+      return p;
+    })
+  );
 });
 
 app.post('/api/employees', auth, (req, res) => {
@@ -745,10 +752,17 @@ app.patch('/api/leads/:id', auth, (req, res) => {
       });
     }
     const target = db.prepare(
-      `SELECT * FROM users WHERE company_id = ? AND username = ? AND role = 'sales'`
+      'SELECT * FROM users WHERE company_id = ? AND username = ?'
     ).get(req.user.company_id, String(b.owner).toLowerCase());
-    if (!target) {
-      return res.status(400).json({ error: 'Новый ответственный — продавец этой компании' });
+    // любой сотрудник с доступом к заявкам: sales-роль, директор или
+    // своя роль с доступом к модулю «sales»
+    const targetSales =
+      target &&
+      (target.role === 'sales' ||
+        target.role === 'director' ||
+        (permsFor(target, req.company) || []).includes('sales'));
+    if (!targetSales) {
+      return res.status(400).json({ error: 'Новый ответственный — сотрудник с доступом к заявкам' });
     }
     if (target.username !== lead.owner) {
       sets.push('owner = ?');

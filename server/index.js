@@ -522,13 +522,26 @@ app.patch('/api/employees/:username', auth, (req, res) => {
     .prepare('SELECT * FROM users WHERE company_id = ? AND username = ?')
     .get(req.user.company_id, username);
   if (!target) return res.status(404).json({ error: 'Сотрудник не найден' });
-  const { name, role, roleId } = req.body || {};
+  const { name, role, roleId, password, mustChangePassword } = req.body || {};
   const sets = [];
   const params = [];
   if (name !== undefined) {
     if (!String(name).trim()) return res.status(400).json({ error: 'Укажите имя' });
     sets.push('name = ?');
     params.push(String(name).trim());
+  }
+  // директор выдаёт новый пароль сотруднику
+  if (password !== undefined && String(password).length) {
+    if (String(password).length < 4) {
+      return res.status(400).json({ error: 'Пароль минимум 4 символа' });
+    }
+    sets.push('password_hash = ?');
+    params.push(bcrypt.hashSync(String(password), 10));
+  }
+  // принудительная смена пароля при следующем входе
+  if (mustChangePassword !== undefined) {
+    sets.push('must_change_password = ?');
+    params.push(mustChangePassword ? 1 : 0);
   }
   if (roleId !== undefined) {
     if (!roleId) {

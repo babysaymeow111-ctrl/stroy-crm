@@ -188,6 +188,33 @@ a {
   border-top: 1px solid var(--border-hairline);
 }
 
+/* кликабельная зона аватарки и ФИО: открывает настройки аккаунта */
+.sidebar-user-id {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  border-radius: var(--radius-sm, 6px);
+}
+
+.sidebar-user-id:hover .sidebar-user-name {
+  text-decoration: underline;
+}
+
+/* ФИО и роль по-прежнему разными строками */
+.sidebar-user-id .sidebar-user-name,
+.sidebar-user-id .sidebar-user-role {
+  display: block;
+}
+
 .avatar {
   width: 30px;
   height: 30px;

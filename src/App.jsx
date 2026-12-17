@@ -7,6 +7,7 @@ import { canAccess, canPerm } from './data/store.js';
 import { roleTitle } from './data/users.js';
 import Icon from './components/Icon.jsx';
 import ChangePasswordModal from './components/ChangePasswordModal.jsx';
+import AccountModal from './components/AccountModal.jsx';
 import PwaBanner from './components/PwaBanner.jsx';
 import ApkLink from './components/ApkLink.jsx';
 import NotificationsBell from './components/NotificationsBell.jsx';
@@ -106,6 +107,7 @@ function Shell() {
   const { ready, user, company, companies, logout } = useAuth();
   const location = useLocation();
   const [showRegister, setShowRegister] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
   // публичный портал клиента: доступ без входа в систему
@@ -168,6 +170,7 @@ function Shell() {
   return (
     <div className="app">
       {user.mustChangePassword && <ChangePasswordModal />}
+      {showAccount && <AccountModal onClose={() => setShowAccount(false)} />}
       {menuOpen && (
         <div
           className="sidebar-overlay"
@@ -279,11 +282,19 @@ function Shell() {
         </div>
 
         <div className="sidebar-user">
-          <div className="avatar">{initials(user.name)}</div>
-          <div className="sidebar-user-info">
-            <div className="sidebar-user-name">{user.name}</div>
-            <div className="sidebar-user-role">{user.roleName || roleTitle(user.role)}</div>
-          </div>
+          <button
+            className="sidebar-user-id"
+            onClick={() => setShowAccount(true)}
+            title="Настройки аккаунта"
+          >
+            <span className="avatar">{initials(user.name)}</span>
+            <span className="sidebar-user-info">
+              <span className="sidebar-user-name">{user.name}</span>
+              <span className="sidebar-user-role">
+                {user.roleName || roleTitle(user.role)}
+              </span>
+            </span>
+          </button>
           <button
             className="icon-btn"
             onClick={() => {

@@ -11,7 +11,8 @@ const USERNAME_RE = /^[a-z0-9_.-]{3,20}$/i;
 // Раздел директора: employees-модуль. Здесь он регистрирует сотрудников
 // и выдаёт им роли — базовую или свою (комбинация разрешений).
 export default function Employees() {
-  const { user, company, employees, addEmployee, removeEmployee } = useAuth();
+  const { user, company, employees, addEmployee, removeEmployee, refreshMe } =
+    useAuth();
   const [showForm, setShowForm] = useState(false);
   const [error, setError] = useState('');
   const [customRoles, setCustomRoles] = useState([]);
@@ -22,6 +23,7 @@ export default function Employees() {
   const [password, setPassword] = useState('');
   const [role, setRole] = useState('');
   const [roleId, setRoleId] = useState('');
+  const [force, setForce] = useState(false);
 
   // свои роли: комбинированные разрешения
   const [roleForm, setRoleForm] = useState({ id: null, name: '', perms: [] });
@@ -74,6 +76,7 @@ export default function Employees() {
     setPassword('');
     setRole(emp.role);
     setRoleId(emp.roleId || '');
+    setForce(!!emp.mustChangePassword);
     setError('');
     setShowForm(true);
   };
@@ -86,6 +89,8 @@ export default function Employees() {
       return setError('Логин: 3–20 символов, латиница, цифры, «_», «-», «.»');
     if (!editing && password.length < 4)
       return setError('Пароль — минимум 4 символа');
+    if (editing && password && password.length < 4)
+      return setError('Пароль — минимум 4 символа');
     const chosen = roleValue.startsWith('custom:')
       ? { base: roleOptions[0] || 'sales', custom: roleValue.slice(7) }
       : { base: roleValue, custom: '' };
@@ -93,10 +98,18 @@ export default function Employees() {
       return setError('Выберите роль');
     try {
       if (editing) {
+        const body = {
+          name: name.trim(),
+          role: chosen.base,
+          roleId: chosen.custom || null,
+          mustChangePassword: force,
+        };
+        if (password) body.password = password;
         await api('/employees/' + encodeURIComponent(editing), {
           method: 'PATCH',
-          body: { name: name.trim(), role: chosen.base, roleId: chosen.custom || null },
+          body,
         });
+        await refreshMe();
       } else {
         await addEmployee({
           name: name.trim(),
@@ -361,17 +374,36 @@ export default function Employees() {
                 />
               </div>
             )}
-            {!editing && (
-              <div className="field">
-                <label htmlFor="emp-password">Пароль *</label>
+            <div className="field">
+              <label htmlFor="emp-password">
+                {editing ? 'Новый пароль' : 'Пароль *'}
+              </label>
+              <input
+                id="emp-password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={
+                  editing
+                    ? 'оставьте пустым, чтобы сохранить текущий'
+                    : 'минимум 4 символа'
+                }
+              />
+            </div>
+            {editing && (
+              <label className="integration-row">
+                <span>
+                  <b>Принудительная смена пароля</b>{' '}
+                  <span className="settings-hint">
+                    — запросить смену пароля при следующем входе
+                  </span>
+                </span>
                 <input
-                  id="emp-password"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="минимум 4 символа"
+                  type="checkbox"
+                  checked={force}
+                  onChange={(e) => setForce(e.target.checked)}
                 />
-              </div>
+              </label>
             )}
             <div className="field">
               <label htmlFor="emp-role">Роль (доступ к отделу)</label>
@@ -404,7 +436,8 @@ export default function Employees() {
                 ))}
               </select>
               <div className="td-small">
-                Своя роль задаётся в настройках: любой набор разрешений, вплоть до прав директора.
+                Своя роль создаётся в блоке «Роли и разрешения» ниже: любой набор
+                разрешений, вплоть до прав директора.
               </div>
             </div>
 

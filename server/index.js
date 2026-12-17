@@ -4,7 +4,8 @@ import express from 'express';
 import cors from 'cors';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
-import { readFileSync, writeFileSync, rmSync, existsSync, statSync, copyFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, rmSync, existsSync, statSync, copyFileSync, mkdirSync } from 'node:fs';
+import { unzipBuffer } from './zip.js';
 import { join, basename, extname, dirname } from 'node:path';
 import { execFile } from 'node:child_process';
 import { createSign } from 'node:crypto';
@@ -22,8 +23,8 @@ const DOC_MAX_SIZE = 2 * 1024 * 1024; // 2 МБ
 // BIMx-прогулки и 3D-модели бывают тяжёлыми — для них отдельный лимит
 const DOC_MAX_SIZE_BIG = 150 * 1024 * 1024; // 150 МБ
 const maxDocSize = (name) =>
-  /\.(bimx|glb|dae)$/i.test(String(name || '')) ? DOC_MAX_SIZE_BIG : DOC_MAX_SIZE;
-const DOC_ACCEPT = ['.pdf', '.xls', '.xlsx', '.doc', '.docx', '.bimx', '.glb', '.dae'];
+  /\.(bimx|glb|dae|zip)$/i.test(String(name || '')) ? DOC_MAX_SIZE_BIG : DOC_MAX_SIZE;
+const DOC_ACCEPT = ['.pdf', '.xls', '.xlsx', '.doc', '.docx', '.bimx', '.glb', '.dae', '.zip'];
 
 // какой отдел ведёт статус заявки (серверная копия правила из фронта)
 const STATUS_DEPT = {
@@ -96,6 +97,7 @@ const publicLead = (l) => ({
 const publicDoc = (d) => ({
   id: d.id, leadId: d.lead_id, name: d.name, mime: d.mime, size: d.size,
   uploadedBy: d.uploaded_by, createdAt: d.created_at,
+  clientVisible: !!d.client_visible,
 });
 
 function audit(companyId, userName, leadId, action, details = '') {
@@ -829,7 +831,7 @@ app.post('/api/leads/:id/documents', auth, (req, res) => {
   const { name, mime, size, dataUrl } = req.body || {};
   if (!name?.trim() || !dataUrl) return res.status(400).json({ error: 'Файл не передан' });
   const ext = DOC_ACCEPT.find((e) => name.toLowerCase().endsWith(e));
-  if (!ext) return res.status(400).json({ error: 'Допустимые форматы: PDF, Excel, Word, BIMx, GLB, DAE' });
+  if (!ext) return res.status(400).json({ error: 'Допустимые форматы: PDF, Excel, Word, BIMx, GLB, DAE, ZIP' });
   if (size > maxDocSize(name)) {
     return res
       .status(400)
@@ -845,8 +847,15 @@ app.post('/api/leads/:id/documents', auth, (req, res) => {
     });
   }
 
-  const id = crypto.randomUUID();
   const base64 = String(dataUrl).includes(',') ? String(dataUrl).split(',')[1] : dataUrl;
+
+  // DAE — промежуточный формат: сохраняем только результат конверсии в GLB
+  if (ext === '.dae') {
+    const { glb } = daeToGlb(Buffer.from(base64, 'base64').toString('utf8'), null);
+    return res.json(publicDoc(saveGlbDocument(lead, req.user, name.trim().replace(/\.dae$/i, '') + '.glb', glb)));
+  }
+
+  const id = crypto.randomUUID();
   const storedPath = join(UPLOADS_DIR, `${id}${ext}`);
   writeFileSync(storedPath, Buffer.from(base64, 'base64'));
   db.prepare(
@@ -856,39 +865,60 @@ app.post('/api/leads/:id/documents', auth, (req, res) => {
   audit(req.user.company_id, req.user.name, lead.id, 'document.uploaded', name.trim());
 
   const doc = db.prepare('SELECT * FROM documents WHERE id = ?').get(id);
-  if (ext === '.dae') convertDaeToGlbDoc(lead, req.user, doc, null);
   res.json(publicDoc(doc));
 });
 
-// .dae → .glb: автоконверсия и прикрепление glb-копии к заявке.
+// Прикрепить готовый GLB как документ заявки. DAE и ZIP не сохраняются —
+// только результат конверсии для 3D-вида.
+function saveGlbDocument(lead, user, glbName, glb) {
+  const glbId = crypto.randomUUID();
+  const glbPath = join(UPLOADS_DIR, `${glbId}.glb`);
+  writeFileSync(glbPath, Buffer.from(glb));
+  db.prepare(
+    `INSERT INTO documents (id, company_id, lead_id, name, mime, size, stored_path, uploaded_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    glbId,
+    user.company_id,
+    lead.id,
+    glbName,
+    'model/gltf-binary',
+    Buffer.byteLength(glb),
+    glbPath,
+    user.name,
+    new Date().toISOString()
+  );
+  audit(user.company_id, user.name, lead.id, 'document.uploaded', glbName);
+  if (lead.owner && lead.owner !== user.username) {
+    notify(user.company_id, lead.owner, lead.id, `${user.name} прикрепил(а) 3D-модель «${glbName}» к заявке «${lead.title}»`);
+  }
+  return db.prepare('SELECT * FROM documents WHERE id = ?').get(glbId);
+}
+
+// DAE и ZIP (внутри .dae + папка textures) → только GLB.
 // Текстуры берутся из папки рядом с DAE ('./textures/...'), если есть.
-function convertDaeToGlbDoc(lead, user, daeDoc, srcDir) {
+function storeDaeOrZipDocument(lead, user, filePath, ext) {
+  const glbName = basename(filePath).replace(/\.(dae|zip)$/i, '') + '.glb';
+  if (ext === '.dae') {
+    const { glb } = daeToGlb(readFileSync(filePath, 'utf8'), dirname(filePath));
+    return saveGlbDocument(lead, user, glbName, glb);
+  }
+  const entries = unzipBuffer(readFileSync(filePath)).filter((e) => e.bytes && !e.name.includes('..'));
+  const daeEntries = entries.filter((e) => /\.dae$/i.test(e.name));
+  if (!daeEntries.length) throw { status: 400, message: 'В архиве нет файла .dae' };
+  daeEntries.sort((a, b) => b.bytes.length - a.bytes.length);
+  const tmpDir = join(UPLOADS_DIR, '.tmp-' + crypto.randomUUID());
   try {
-    const text = readFileSync(daeDoc.stored_path, 'utf8');
-    const { glb } = daeToGlb(text, srcDir || dirname(daeDoc.stored_path));
-    const glbId = crypto.randomUUID();
-    const glbName = daeDoc.name.replace(/\.dae$/i, '') + '.glb';
-    const glbPath = join(UPLOADS_DIR, `${glbId}.glb`);
-    writeFileSync(glbPath, Buffer.from(glb));
-    db.prepare(
-      `INSERT INTO documents (id, company_id, lead_id, name, mime, size, stored_path, uploaded_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      glbId,
-      user.company_id,
-      lead.id,
-      glbName,
-      'model/gltf-binary',
-      Buffer.byteLength(glb),
-      glbPath,
-      user.name,
-      new Date().toISOString()
-    );
-    audit(user.company_id, user.name, lead.id, 'document.uploaded', `${glbName} (автоконверсия из DAE)`);
-    return db.prepare('SELECT * FROM documents WHERE id = ?').get(glbId);
-  } catch (e) {
-    console.warn('[dae→glb] автоконверсия не удалась:', e && e.message);
-    return null;
+    for (const e of entries) {
+      const p = join(tmpDir, e.name);
+      mkdirSync(dirname(p), { recursive: true });
+      writeFileSync(p, e.bytes);
+    }
+    const daeTmp = join(tmpDir, daeEntries[0].name);
+    const { glb } = daeToGlb(readFileSync(daeTmp, 'utf8'), dirname(daeTmp));
+    return saveGlbDocument(lead, user, glbName, glb);
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
   }
 }
 
@@ -901,7 +931,7 @@ function storeDocument(lead, user, filePath) {
   }
   const ext = extname(filePath).toLowerCase();
   if (!DOC_ACCEPT.includes(ext)) {
-    throw { status: 400, message: 'Допустимые форматы: PDF, Excel, Word, BIMx, GLB, DAE' };
+    throw { status: 400, message: 'Допустимые форматы: PDF, Excel, Word, BIMx, GLB, DAE, ZIP' };
   }
   const size = statSync(filePath).size;
   if (size > maxDocSize(filePath)) {
@@ -917,6 +947,9 @@ function storeDocument(lead, user, filePath) {
   if (used + size > tar.storageMb * 1024 * 1024) {
     throw { status: 400, message: `Хранилище заполнено: лимит тарифа «${tar.title}». Смените тариф в настройках.` };
   }
+
+  // DAE и ZIP (dae + textures) — промежуточные форматы: сохраняем только GLB
+  if (ext === '.dae' || ext === '.zip') return storeDaeOrZipDocument(lead, user, filePath, ext);
 
   const name = basename(filePath);
   const id = crypto.randomUUID();
@@ -939,9 +972,7 @@ function storeDocument(lead, user, filePath) {
   if (lead.owner && lead.owner !== user.username) {
     notify(user.company_id, lead.owner, lead.id, `${user.name} прикрепил(а) файл «${name}» к заявке «${lead.title}»`);
   }
-  const doc = db.prepare('SELECT * FROM documents WHERE id = ?').get(id);
-  if (ext === '.dae') convertDaeToGlbDoc(lead, user, doc, dirname(filePath));
-  return doc;
+  return db.prepare('SELECT * FROM documents WHERE id = ?').get(id);
 }
 
 // Прикрепление файла по пути на диске — работает без диалога выбора файла.
@@ -1000,9 +1031,35 @@ app.get('/api/documents/:id/file', auth, (req, res) => {
     'SELECT * FROM documents WHERE id = ? AND company_id = ?'
   ).get(req.params.id, req.user.company_id);
   if (!doc || !existsSync(doc.stored_path)) return res.status(404).json({ error: 'Файл не найден' });
+  // GLB не скачиваются — только просмотр в 3D-виде (?embed=1)
+  if (/\.glb$/i.test(doc.name) && req.query.embed !== '1')
+    return res.status(403).json({ error: 'GLB скачивание запрещено — смотрите в 3D-виде' });
   res.setHeader('Content-Type', doc.mime || 'application/octet-stream');
   res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(doc.name)}`);
   res.end(readFileSync(doc.stored_path));
+});
+
+// показать/скрыть документ на портале клиента
+app.patch('/api/leads/:id/documents/:docId/client-visible', auth, (req, res) => {
+  const doc = db
+    .prepare('SELECT * FROM documents WHERE id = ? AND company_id = ? AND lead_id = ?')
+    .get(req.params.docId, req.user.company_id, req.params.id);
+  if (!doc) return res.status(404).json({ error: 'Документ не найден' });
+  if (!hasPerm(req, 'documents') && doc.uploaded_by !== req.user.name) {
+    return res.status(403).json({ error: 'Недостаточно прав' });
+  }
+  db.prepare('UPDATE documents SET client_visible = ? WHERE id = ?').run(
+    req.body?.visible ? 1 : 0,
+    doc.id
+  );
+  audit(
+    req.user.company_id,
+    req.user.name,
+    req.params.id,
+    'document.client_visible',
+    `${doc.name}: ${req.body?.visible ? 'показан' : 'скрыт'} клиенту`
+  );
+  res.json(publicDoc(db.prepare('SELECT * FROM documents WHERE id = ?').get(doc.id)));
 });
 
 app.delete('/api/leads/:id/documents/:docId', auth, (req, res) => {
@@ -1435,8 +1492,9 @@ app.get('/api/portal/:token', (req, res) => {
     'SELECT * FROM portal_payments WHERE lead_id = ? ORDER BY created_at'
   ).all(lead.id);
   const stageIndex = portalStageIndex(lead.status);
+  // клиент видит только документы, отмеченные менеджером
   const docs = db
-    .prepare('SELECT * FROM documents WHERE lead_id = ? ORDER BY created_at')
+    .prepare('SELECT * FROM documents WHERE lead_id = ? AND client_visible = 1 ORDER BY created_at')
     .all(lead.id);
   res.json({
     company: company.name,
@@ -1463,9 +1521,12 @@ app.get('/api/portal/:token/files/:docId', (req, res) => {
   const doc = db
     .prepare('SELECT * FROM documents WHERE id = ? AND lead_id = ?')
     .get(req.params.docId, ctx.lead.id);
-  if (!doc || !existsSync(doc.stored_path)) {
+  if (!doc || !existsSync(doc.stored_path) || !doc.client_visible) {
     return res.status(404).json({ error: 'Файл не найден' });
   }
+  // GLB не скачиваются — только просмотр в 3D-виде (?embed=1)
+  if (/\.glb$/i.test(doc.name) && req.query.embed !== '1')
+    return res.status(403).json({ error: 'GLB скачивание запрещено — смотрите в 3D-виде' });
   res.setHeader('Content-Type', doc.mime || 'application/octet-stream');
   res.setHeader(
     'Content-Disposition',

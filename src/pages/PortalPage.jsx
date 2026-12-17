@@ -203,9 +203,11 @@ export default function PortalPage({ token }) {
                         Открыть
                       </a>
                     )}
-                    <a className="btn-secondary" href={fileUrl(d.id)} download={d.name}>
-                      Скачать
-                    </a>
+                    {!/\.glb$/i.test(d.name) && (
+                      <a className="btn-secondary" href={fileUrl(d.id)} download={d.name}>
+                        Скачать
+                      </a>
+                    )}
                   </div>
                 </div>
               ))}
@@ -337,7 +339,7 @@ export default function PortalPage({ token }) {
           >
             <div className="panel-head">
               <div className="panel-title-wrap">
-                <h2 className="panel-title">3D-прогулка: {viewerDoc.name}</h2>
+                <h2 className="panel-title">3D-вид</h2>
               </div>
               <button
                 className="icon-btn"
@@ -349,7 +351,7 @@ export default function PortalPage({ token }) {
             </div>
             <div style={{ flex: 1, minHeight: 0 }}>
               <BimViewer
-                path={`/portal/${encodeURIComponent(token)}/files/${viewerDoc.id}`}
+                path={`/portal/${encodeURIComponent(token)}/files/${viewerDoc.id}?embed=1`}
                 withAuth={false}
                 format={/\.bimx$/i.test(viewerDoc.name) ? 'bimx' : 'glb'}
               />

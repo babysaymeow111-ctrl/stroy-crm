@@ -17,9 +17,9 @@ import { DEPARTMENTS, STATUS_DEPT } from './handoff.js';
 export const DOC_MAX_SIZE = 2 * 1024 * 1024;
 // BIMx-прогулки и 3D-модели бывают тяжёлыми — для них отдельный лимит
 export const DOC_MAX_SIZE_BIG = 150 * 1024 * 1024;
-export const DOC_ACCEPT = '.pdf,.xls,.xlsx,.doc,.docx,.bimx,.glb,.dae';
+export const DOC_ACCEPT = '.pdf,.xls,.xlsx,.doc,.docx,.bimx,.glb,.dae,.zip';
 export const maxDocSizeFor = (name) =>
-  /\.(bimx|glb|dae)$/i.test(String(name || '')) ? DOC_MAX_SIZE_BIG : DOC_MAX_SIZE;
+  /\.(bimx|glb|dae|zip)$/i.test(String(name || '')) ? DOC_MAX_SIZE_BIG : DOC_MAX_SIZE;
 
 export function formatSize(bytes) {
   if (bytes < 1024) return bytes + ' Б';

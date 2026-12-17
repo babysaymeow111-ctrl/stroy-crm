@@ -405,6 +405,12 @@ db.exec(`
     db.exec(`ALTER TABLE users ADD COLUMN role_id TEXT NOT NULL DEFAULT ''`);
     console.log('[db] migration: users.role_id');
   }
+  // клиент на портале видит только отмеченные документы
+  const docCols = db.prepare(`PRAGMA table_info(documents)`).all();
+  if (!docCols.some((c) => c.name === 'client_visible')) {
+    db.exec(`ALTER TABLE documents ADD COLUMN client_visible INTEGER NOT NULL DEFAULT 0`);
+    console.log('[db] migration: documents.client_visible');
+  }
 }
 
 export { UPLOADS_DIR };

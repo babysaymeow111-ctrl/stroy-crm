@@ -6,6 +6,7 @@ import {
   addComment,
   uploadDoc,
   deleteDoc,
+  setDocVisible,
   readFileAsDataUrl,
   docPack,
 } from '../api/leadsApi.js';
@@ -759,8 +760,9 @@ export default function LeadPanel({
                 Прикрепить файл
               </button>
               <span className="doc-hint">
-                PDF, Excel, Word, BIMx, GLB, DAE — до 2 МБ (BIMx, GLB, DAE — до 150 МБ). DAE
-                автоматически конвертируется в GLB для 3D-прогулки.
+                PDF, Excel, Word, BIMx, GLB, DAE, ZIP — до 2 МБ (BIMx, GLB, DAE, ZIP — до 150 МБ).
+                DAE и ZIP (dae + папка textures) автоматически конвертируются в GLB для 3D-вида;
+                GLB скачиванием не отдаётся — только просмотр.
               </span>
             </div>
           )}
@@ -802,13 +804,36 @@ export default function LeadPanel({
                       <Icon name="file" />
                     </button>
                   )}
-                  <button
-                    className="icon-btn"
-                    title="Скачать"
-                    onClick={() => download(doc)}
-                  >
-                    <Icon name="download" />
-                  </button>
+                  {canDeleteDoc(doc) && (
+                    <button
+                      className="icon-btn"
+                      title={
+                        doc.clientVisible
+                          ? 'Скрыть от клиента на портале'
+                          : 'Показать клиенту на портале'
+                      }
+                      onClick={async () => {
+                        try {
+                          await setDocVisible(lead.id, doc.id, !doc.clientVisible);
+                          reloadAll();
+                          if (onDocsChanged) onDocsChanged();
+                        } catch (e) {
+                          setError(e.message);
+                        }
+                      }}
+                    >
+                      <Icon name={doc.clientVisible ? 'eye' : 'eye-off'} />
+                    </button>
+                  )}
+                  {!/\.glb$/i.test(doc.name) && (
+                    <button
+                      className="icon-btn"
+                      title="Скачать"
+                      onClick={() => download(doc)}
+                    >
+                      <Icon name="download" />
+                    </button>
+                  )}
                   {canUpload && canDeleteDoc(doc) && (
                     <button
                       className="icon-btn danger"
@@ -900,7 +925,7 @@ export default function LeadPanel({
           >
             <div className="panel-head">
               <div className="panel-title-wrap">
-                <h2 className="panel-title">3D-прогулка: {viewerDoc.name}</h2>
+                <h2 className="panel-title">3D-вид</h2>
               </div>
               <button
                 className="icon-btn"
@@ -912,7 +937,7 @@ export default function LeadPanel({
             </div>
             <div style={{ flex: 1, minHeight: 0 }}>
               <BimViewer
-                path={`/documents/${viewerDoc.id}/file`}
+                path={`/documents/${viewerDoc.id}/file?embed=1`}
                 format={/\.bimx$/i.test(viewerDoc.name) ? 'bimx' : 'glb'}
               />
             </div>

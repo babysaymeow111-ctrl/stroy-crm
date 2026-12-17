@@ -76,6 +76,13 @@ export const deleteDoc = (leadId, docId) =>
     method: 'DELETE',
   });
 
+// показать/скрыть документ на портале клиента
+export const setDocVisible = (leadId, docId, visible) =>
+  api(`/leads/${encodeURIComponent(leadId)}/documents/${encodeURIComponent(docId)}/client-visible`, {
+    method: 'PATCH',
+    body: { visible },
+  });
+
 // File → data URL (для отправки на сервер)
 export const readFileAsDataUrl = (file) =>
   new Promise((resolve, reject) => {

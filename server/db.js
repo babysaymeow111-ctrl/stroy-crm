@@ -389,6 +389,24 @@ db.exec(`
   }
 }
 
+// миграция: свои роли компании (комбинируемые разрешения)
+{
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS custom_roles (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      perms TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL
+    )
+  `);
+  const cols = db.prepare(`PRAGMA table_info(users)`).all();
+  if (!cols.some((c) => c.name === 'role_id')) {
+    db.exec(`ALTER TABLE users ADD COLUMN role_id TEXT NOT NULL DEFAULT ''`);
+    console.log('[db] migration: users.role_id');
+  }
+}
+
 export { UPLOADS_DIR };
 
 // ---------- сид демо-данных (первый запуск) ----------

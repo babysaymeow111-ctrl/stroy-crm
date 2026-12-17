@@ -58,3 +58,18 @@ export const modules = [
     description: 'Реестр объектов, сроки начала и окончания, график работ.',
   },
 ];
+
+// Специальные разделы (не отделы) — тоже разрешения для своих ролей.
+export const SPECIAL_PERM_LABELS = {
+  employees: 'Сотрудники',
+  settings: 'Настройки',
+  automation: 'Автоматизация',
+  analytics: 'Аналитика',
+  documents: 'Загрузка документов',
+};
+
+// Все разрешения для формы своей роли: модули + специальные разделы.
+export const PERM_CHOICES = [
+  ...modules.filter((m) => m.id !== 'dashboard').map((m) => m.id),
+  ...Object.keys(SPECIAL_PERM_LABELS),
+];

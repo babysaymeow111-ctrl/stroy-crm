@@ -21,12 +21,23 @@ const MODULE_EXTRA_ROLES = {
 
 // Доступ к модулю: директор — везде внутри компании, сотрудник — в своей роли,
 // у роли-владельца модуля или в списке дополнительных ролей.
+// Если сервер прислал список разрешений (user.perms), используем его:
+// так работают свои роли с комбинируемыми разрешениями.
 export function canAccess(user, company, moduleId) {
   if (!user || !company) return false;
   if (user.companyId && company.id && user.companyId !== company.id) return false;
   if (!company.modules.includes(moduleId)) return false;
+  if (Array.isArray(user.perms)) return user.perms.includes(moduleId);
   if (user.role === 'director') return true;
   if (user.role === moduleId) return true;
   if (MODULE_OWNER[moduleId] === user.role) return true;
   return (MODULE_EXTRA_ROLES[moduleId] || []).includes(user.role);
+}
+
+// Доступ к специальному разделу (сотрудники, настройки, автоматизация,
+// аналитика): директор всегда, остальные — по разрешению роли.
+export function canPerm(user, key) {
+  if (!user) return false;
+  if (Array.isArray(user.perms)) return user.perms.includes(key);
+  return user.role === 'director';
 }

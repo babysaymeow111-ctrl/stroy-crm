@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { api, getToken, setToken, clearToken } from '../api/client.js';
 import { importLegacyOnce } from '../api/legacyImport.js';
+import { canPerm } from '../data/store.js';
 
 const AuthContext = createContext(null);
 
@@ -27,7 +28,16 @@ export function AuthProvider({ children }) {
     setToken(session.token);
     setUser(session.user);
     setCompany(session.company);
-    if (session.user.role === 'director') loadEmployees();
+    if (canPerm(session.user, 'employees')) loadEmployees();
+    else setEmployees([]);
+  };
+
+  // повторная загрузка сессии: после смены модулей или ролей
+  const refreshMe = async () => {
+    const me = await api('/me');
+    setUser(me.user);
+    setCompany(me.company);
+    if (canPerm(me.user, 'employees')) await loadEmployees();
     else setEmployees([]);
   };
 
@@ -41,7 +51,7 @@ export function AuthProvider({ children }) {
           const me = await api('/me');
           setUser(me.user);
           setCompany(me.company);
-          if (me.user.role === 'director') await loadEmployees();
+          if (canPerm(me.user, 'employees')) await loadEmployees();
         } catch {
           clearToken();
         }
@@ -113,6 +123,7 @@ export function AuthProvider({ children }) {
         addEmployee,
         removeEmployee,
         changePassword,
+        refreshMe,
         refreshCompanies,
       }}
     >

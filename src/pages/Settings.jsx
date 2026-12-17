@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, isNative, getApiBase, setApiBase } from '../api/client.js';
+import { useAuth } from '../auth/AuthContext.jsx';
+import { modules } from '../modules.js';
 import Icon from '../components/Icon.jsx';
 
 // Настройки компании для директора (этап 3 роадмапа):
@@ -15,6 +17,7 @@ export default function Settings() {
   const [serverSaved, setServerSaved] = useState(false);
   const [addrCopied, setAddrCopied] = useState(false);
   const [mailDetail, setMailDetail] = useState(null);
+  const { company, refreshMe } = useAuth();
 
   const reload = useCallback(async () => {
     try {
@@ -58,6 +61,15 @@ export default function Settings() {
   const toggleMail = (enabled) =>
     run(() => api('/settings/mail-import', { method: 'PATCH', body: { enabled } }));
 
+  // включение/выключение модулей компании прямо в настройках
+  const toggleModule = (id, on) =>
+    run(async () => {
+      const cur = company?.modules || [];
+      const next = on ? [...new Set([...cur, id])] : cur.filter((m) => m !== id);
+      await api('/settings/modules', { method: 'PATCH', body: { modules: next } });
+      await refreshMe();
+    });
+
   const copyAddress = () => {
     navigator.clipboard?.writeText(data.mailInbox?.address || '');
     setAddrCopied(true);
@@ -86,6 +98,36 @@ export default function Settings() {
       </div>
 
       {error && <div className="login-error" style={{ marginBottom: 12 }}>{error}</div>}
+
+      {/* ---- Модули компании: включение и выключение ---- */}
+      <div className="table-card" style={{ marginBottom: 20 }}>
+        <div className="table-head-bar">
+          <span className="card-title">Модули компании</span>
+        </div>
+        <div className="settings-block">
+          <p className="settings-hint">
+            Включённые модули видны в меню у сотрудников с подходящими правами.
+            Выключите модули, которые компании не нужны.
+          </p>
+          {modules
+            .filter((m) => m.id !== 'dashboard')
+            .map((m) => (
+              <label className="integration-row" key={m.id}>
+                <span>
+                  <b>{m.title}</b>{' '}
+                  <span className="settings-hint">— {m.description}</span>
+                  {m.price ? <span className="check-price"> + {m.price} ₽/мес</span> : null}
+                </span>
+                <input
+                  type="checkbox"
+                  checked={(company?.modules || []).includes(m.id)}
+                  disabled={busy}
+                  onChange={(e) => toggleModule(m.id, e.target.checked)}
+                />
+              </label>
+            ))}
+        </div>
+      </div>
 
       {native && (
         <div className="table-card" style={{ marginBottom: 20 }}>

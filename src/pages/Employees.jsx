@@ -1,32 +1,51 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../auth/AuthContext.jsx';
+import { api } from '../api/client.js';
 import { roleTitle, ROLE_TITLES } from '../data/users.js';
-import { modules } from '../modules.js';
+import { modules, PERM_CHOICES, SPECIAL_PERM_LABELS } from '../modules.js';
+import { canPerm } from '../data/store.js';
 import Icon from '../components/Icon.jsx';
 
 const USERNAME_RE = /^[a-z0-9_.-]{3,20}$/i;
 
 // Раздел директора: employees-модуль. Здесь он регистрирует сотрудников
-// и выдаёт им роли — роль даёт доступ только к своему отделу.
+// и выдаёт им роли — базовую или свою (комбинация разрешений).
 export default function Employees() {
   const { user, company, employees, addEmployee, removeEmployee } = useAuth();
   const [showForm, setShowForm] = useState(false);
   const [error, setError] = useState('');
+  const [customRoles, setCustomRoles] = useState([]);
+  const [editing, setEditing] = useState(null); // username редактируемого
 
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState('');
+  const [roleId, setRoleId] = useState('');
 
-  if (user.role !== 'director') {
+  // свои роли: комбинированные разрешения
+  const [roleForm, setRoleForm] = useState({ id: null, name: '', perms: [] });
+  const [roleBusy, setRoleBusy] = useState(false);
+  const [roleError, setRoleError] = useState('');
+
+  const reloadRoles = () =>
+    api('/roles')
+      .then(setCustomRoles)
+      .catch(() => setCustomRoles([]));
+
+  useEffect(() => {
+    reloadRoles();
+  }, []);
+
+  if (!canPerm(user, 'employees')) {
     return (
       <div className="placeholder">
-        <p>Раздел доступен только директору компании.</p>
+        <p>Раздел доступен директору или роли с правом «Сотрудники».</p>
       </div>
     );
   }
 
-  // роли = подключённые модули компании + снабжение (всегда доступно)
+  // базовые роли = подключённые модули компании + снабжение (всегда доступно)
   const roleOptions = [
     ...(company?.modules || []).filter((id) => ROLE_TITLES[id]),
     ...(ROLE_TITLES.supply && !company?.modules?.includes('supply')
@@ -34,11 +53,27 @@ export default function Employees() {
       : []),
   ];
 
-  const openForm = () => {
+  // значение селекта роли: базовая роль или своя («custom:<id>»)
+  const roleValue = roleId ? 'custom:' + roleId : role;
+
+  const openNew = () => {
+    setEditing(null);
     setName('');
     setUsername('');
     setPassword('');
     setRole(roleOptions[0] || '');
+    setRoleId('');
+    setError('');
+    setShowForm(true);
+  };
+
+  const openEdit = (emp) => {
+    setEditing(emp.username);
+    setName(emp.name);
+    setUsername(emp.username);
+    setPassword('');
+    setRole(emp.role);
+    setRoleId(emp.roleId || '');
     setError('');
     setShowForm(true);
   };
@@ -49,15 +84,28 @@ export default function Employees() {
     if (!name.trim()) return setError('Укажите ФИО сотрудника');
     if (!USERNAME_RE.test(username.trim()))
       return setError('Логин: 3–20 символов, латиница, цифры, «_», «-», «.»');
-    if (password.length < 4) return setError('Пароль — минимум 4 символа');
-    if (!roleOptions.includes(role)) return setError('Выберите роль');
+    if (!editing && password.length < 4)
+      return setError('Пароль — минимум 4 символа');
+    const chosen = roleValue.startsWith('custom:')
+      ? { base: roleOptions[0] || 'sales', custom: roleValue.slice(7) }
+      : { base: roleValue, custom: '' };
+    if (!editing && !roleOptions.includes(chosen.base))
+      return setError('Выберите роль');
     try {
-      await addEmployee({
-        name: name.trim(),
-        username: username.trim().toLowerCase(),
-        password,
-        role,
-      });
+      if (editing) {
+        await api('/employees/' + encodeURIComponent(editing), {
+          method: 'PATCH',
+          body: { name: name.trim(), role: chosen.base, roleId: chosen.custom || null },
+        });
+      } else {
+        await addEmployee({
+          name: name.trim(),
+          username: username.trim().toLowerCase(),
+          password,
+          role: chosen.base,
+          roleId: chosen.custom || null,
+        });
+      }
       setShowForm(false);
     } catch (err) {
       setError(err.message);
@@ -73,6 +121,52 @@ export default function Employees() {
     }
   };
 
+  // ----- свои роли и разрешения -----
+  const permLabel = (p) =>
+    SPECIAL_PERM_LABELS[p] || modules.find((m) => m.id === p)?.title || p;
+  const toggleRolePerm = (p) =>
+    setRoleForm((f) => ({
+      ...f,
+      perms: f.perms.includes(p) ? f.perms.filter((x) => x !== p) : [...f.perms, p],
+    }));
+  const editRole = (r) => {
+    setRoleError('');
+    setRoleForm({ id: r.id, name: r.name, perms: [...r.perms] });
+  };
+  const resetRoleForm = () => {
+    setRoleError('');
+    setRoleForm({ id: null, name: '', perms: [] });
+  };
+  const runRole = async (fn) => {
+    setRoleBusy(true);
+    setRoleError('');
+    try {
+      await fn();
+      await reloadRoles();
+    } catch (err) {
+      setRoleError(err.message);
+    } finally {
+      setRoleBusy(false);
+    }
+  };
+  const saveRole = () =>
+    runRole(async () => {
+      const name = roleForm.name.trim();
+      if (!name) throw new Error('Укажите название роли');
+      const body = { name, perms: roleForm.perms };
+      if (roleForm.id) {
+        await api('/roles/' + roleForm.id, { method: 'PATCH', body });
+      } else {
+        await api('/roles', { method: 'POST', body });
+      }
+      resetRoleForm();
+    });
+  const deleteRole = (r) =>
+    runRole(async () => {
+      await api('/roles/' + r.id, { method: 'DELETE' });
+      if (roleForm.id === r.id) resetRoleForm();
+    });
+
   return (
     <>
       <div className="page-header">
@@ -82,7 +176,7 @@ export default function Employees() {
             {company?.name} · роль определяет, какой отдел доступен сотруднику
           </p>
         </div>
-        <button className="btn-primary" onClick={openForm}>
+        <button className="btn-primary" onClick={openNew}>
           <Icon name="plus" />
           Добавить сотрудника
         </button>
@@ -120,24 +214,117 @@ export default function Employees() {
                         (emp.role === 'director' ? 'stage-won' : 'stage-open')
                       }
                     >
-                      {roleTitle(emp.role)}
+                      {emp.roleName || roleTitle(emp.role)}
                     </span>
                   </td>
                   <td className="td-actions">
                     {emp.role !== 'director' && (
-                      <button
-                        className="icon-btn danger"
-                        title="Удалить сотрудника"
-                        onClick={() => remove(emp)}
-                      >
-                        <Icon name="trash" />
-                      </button>
+                      <>
+                        <button
+                          className="icon-btn"
+                          title="Изменить роль или имя"
+                          onClick={() => openEdit(emp)}
+                        >
+                          <Icon name="settings" />
+                        </button>
+                        <button
+                          className="icon-btn danger"
+                          title="Удалить сотрудника"
+                          onClick={() => remove(emp)}
+                        >
+                          <Icon name="trash" />
+                        </button>
+                      </>
                     )}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      <div className="table-card" style={{ marginTop: 20 }}>
+        <div className="table-head-bar">
+          <span className="card-title">Роли и разрешения</span>
+        </div>
+        <div className="settings-block">
+          <p className="settings-hint">
+            Свои роли — любой набор разрешений: отделы и специальные разделы.
+            Заготовка «Права директора» включает всё, вплоть до управления
+            сотрудниками и настройками; такую роль можно выдать другому человеку
+            в форме сотрудника.
+          </p>
+          {roleError && <div className="login-error" style={{ marginBottom: 8 }}>{roleError}</div>}
+          {customRoles.length === 0 && (
+            <p className="td-muted">Своих ролей пока нет.</p>
+          )}
+          {customRoles.map((r) => (
+            <div className="integration-row" key={r.id}>
+              <span>
+                <b>{r.name}</b>{' '}
+                <span className="settings-hint">
+                  — {r.perms.map(permLabel).join(', ') || 'нет разрешений'}
+                </span>
+              </span>
+              <span>
+                <button className="btn-secondary" onClick={() => editRole(r)}>
+                  Изменить
+                </button>{' '}
+                <button
+                  className="btn-secondary"
+                  disabled={roleBusy}
+                  onClick={() => deleteRole(r)}
+                >
+                  Удалить
+                </button>
+              </span>
+            </div>
+          ))}
+          <h4 className="settings-subtitle">
+            {roleForm.id ? 'Изменение роли' : 'Новая роль'}
+          </h4>
+          <div className="webhook-add">
+            <input
+              className="input"
+              placeholder="Название роли, например «Прораб»"
+              value={roleForm.name}
+              onChange={(e) => setRoleForm((f) => ({ ...f, name: e.target.value }))}
+            />
+            <button
+              className="btn-secondary"
+              onClick={() => setRoleForm((f) => ({ ...f, perms: [...PERM_CHOICES] }))}
+            >
+              Права директора
+            </button>
+          </div>
+          <div className="form-grid">
+            {PERM_CHOICES.map((p) => (
+              <label className="integration-row" key={p}>
+                <span>{permLabel(p)}</span>
+                <input
+                  type="checkbox"
+                  checked={roleForm.perms.includes(p)}
+                  onChange={() => toggleRolePerm(p)}
+                />
+              </label>
+            ))}
+          </div>
+          <div className="modal-actions">
+            {roleForm.id && (
+              <button type="button" className="btn-secondary" onClick={resetRoleForm}>
+                Отмена
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={roleBusy}
+              onClick={saveRole}
+            >
+              {roleForm.id ? 'Сохранить роль' : 'Создать роль'}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -149,7 +336,9 @@ export default function Employees() {
           }}
         >
           <form className="modal" onSubmit={submit}>
-            <h2 className="modal-title">Новый сотрудник</h2>
+            <h2 className="modal-title">
+              {editing ? 'Сотрудник: ' + editing : 'Новый сотрудник'}
+            </h2>
 
             <div className="field">
               <label htmlFor="emp-name">ФИО *</label>
@@ -161,31 +350,44 @@ export default function Employees() {
                 autoFocus
               />
             </div>
-            <div className="field">
-              <label htmlFor="emp-username">Логин *</label>
-              <input
-                id="emp-username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="латиницей, например ivanov"
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="emp-password">Пароль *</label>
-              <input
-                id="emp-password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="минимум 4 символа"
-              />
-            </div>
+            {!editing && (
+              <div className="field">
+                <label htmlFor="emp-username">Логин *</label>
+                <input
+                  id="emp-username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="латиницей, например ivanov"
+                />
+              </div>
+            )}
+            {!editing && (
+              <div className="field">
+                <label htmlFor="emp-password">Пароль *</label>
+                <input
+                  id="emp-password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="минимум 4 символа"
+                />
+              </div>
+            )}
             <div className="field">
               <label htmlFor="emp-role">Роль (доступ к отделу)</label>
               <select
                 id="emp-role"
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
+                value={roleValue}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v.startsWith('custom:')) {
+                    setRoleId(v.slice(7));
+                    setRole(roleOptions[0] || 'sales');
+                  } else {
+                    setRoleId('');
+                    setRole(v);
+                  }
+                }}
               >
                 {roleOptions.map((id) => {
                   const mod = modules.find((m) => m.id === id);
@@ -195,7 +397,15 @@ export default function Employees() {
                     </option>
                   );
                 })}
+                {customRoles.map((r) => (
+                  <option key={r.id} value={'custom:' + r.id}>
+                    Своя роль: {r.name}
+                  </option>
+                ))}
               </select>
+              <div className="td-small">
+                Своя роль задаётся в настройках: любой набор разрешений, вплоть до прав директора.
+              </div>
             </div>
 
             {error && <div className="login-error">{error}</div>}
@@ -209,7 +419,7 @@ export default function Employees() {
                 Отмена
               </button>
               <button type="submit" className="btn-primary">
-                Добавить
+                {editing ? 'Сохранить' : 'Добавить'}
               </button>
             </div>
           </form>

@@ -68,6 +68,9 @@ app.use((req, res, next) => {
 // ---------- утилиты ----------
 const publicUser = (u) => ({
   id: u.id, companyId: u.company_id, name: u.name, username: u.username, role: u.role,
+  roleId: u.role_id || null,
+  roleName: u.role_name || roleNameOf(u),
+  perms: u.perms || null,
   mustChangePassword: !!u.must_change_password,
   platformAdmin: !!u.platform_admin,
 });
@@ -97,29 +100,61 @@ function audit(companyId, userName, leadId, action, details = '') {
   ).run(companyId, userName, leadId, action, details, new Date().toISOString());
 }
 
-// Модули, закреплённые за существующими ролями:
-// сметы ведёт бухгалтерия, закупки и объекты — строители.
-const MODULE_OWNER = {
-  estimates: 'accounting',
-  purchases: 'construction',
-  objects: 'construction',
+// ---------- разрешения (роли + свои роли компании) ----------
+// Разрешение = id модуля или специальный раздел. Директор имеет все.
+const SPECIAL_PERMS = ['employees', 'settings', 'automation', 'analytics', 'documents'];
+const ALL_PERMS = [
+  'accounting', 'sales', 'legal', 'construction',
+  'estimates', 'purchases', 'objects',
+  ...SPECIAL_PERMS,
+];
+// Встроенные роли → разрешения (зеркало старых правил: MODULE_OWNER/EXTRA).
+const ROLE_PERMS = {
+  director: ALL_PERMS,
+  sales: ['sales', 'objects'],
+  accounting: ['accounting', 'estimates', 'objects', 'documents'],
+  construction: ['construction', 'purchases', 'objects'],
+  legal: ['legal', 'objects', 'documents'],
+  supply: ['estimates', 'purchases', 'objects'],
+};
+// Базовые роли (строка users.role); своя роль хранится в users.role_id.
+const KNOWN_ROLES = ['director', 'sales', 'accounting', 'construction', 'supply', 'legal'];
+// Разрешения пользователя: своя роль (role_id) переопределяет встроенную.
+// Модули, выключенные в настройках компании, разрешений не дают.
+function permsFor(user, company) {
+  let perms;
+  if (user.role === 'director') perms = ALL_PERMS.slice();
+  else if (user.role_id) {
+    const r = db
+      .prepare('SELECT perms FROM custom_roles WHERE id = ? AND company_id = ?')
+      .get(user.role_id, user.company_id);
+    perms = r ? JSON.parse(r.perms || '[]') : ROLE_PERMS[user.role] || [];
+  } else perms = ROLE_PERMS[user.role] || [];
+  let mods = [];
+  try {
+    mods = JSON.parse(company.modules || '[]');
+  } catch {
+    mods = [];
+  }
+  const modSet = new Set(mods);
+  return perms.filter((p) => SPECIAL_PERMS.includes(p) || modSet.has(p));
+}
+const hasPerm = (req, key) => (req.user.perms || []).includes(key);
+const roleNameOf = (user) => {
+  if (!user.role_id) return null;
+  const r = db
+    .prepare('SELECT name FROM custom_roles WHERE id = ? AND company_id = ?')
+    .get(user.role_id, user.company_id);
+  return r ? r.name : null;
 };
 
-// Дополнительные роли с доступом к модулю:
-// сметы используют продавцы и снабжение; закупки — снабжение;
-// календарь объектов видят все отделы.
-const MODULE_EXTRA_ROLES = {
-  estimates: ['sales', 'supply'],
-  purchases: ['supply'],
-  objects: ['accounting', 'legal', 'sales', 'supply'],
-};
-
+// Доступ к модулю: разрешение пользователя + модуль подключён к компании.
 function canAccess(user, company, moduleId) {
   if (!company.modules.includes(moduleId)) return false;
+  if (Array.isArray(user.perms)) return user.perms.includes(moduleId);
   if (user.role === 'director') return true;
   if (user.role === moduleId) return true;
-  if (MODULE_OWNER[moduleId] === user.role) return true;
-  return (MODULE_EXTRA_ROLES[moduleId] || []).includes(user.role);
+  return false;
 }
 
 function canEditLead(lead, user) {
@@ -128,8 +163,7 @@ function canEditLead(lead, user) {
   return STATUS_DEPT[lead.status] === user.role;
 }
 
-const canUploadDocs = (user) =>
-  ['director', 'legal', 'accounting'].includes(user.role);
+const canUploadDocs = (user) => (user.perms || []).includes('documents');
 
 // ---------- авторизация ----------
 function auth(req, res, next) {
@@ -144,6 +178,8 @@ function auth(req, res, next) {
     if (!company) return res.status(401).json({ error: 'Компания не найдена' });
     req.user = user;
     req.company = company;
+    // разрешения считаются один раз на запрос и кладутся на пользователя
+    req.user.perms = permsFor(user, company);
     // доступ из Android-приложения только на тарифах с features.app
     if (req.headers['x-client'] === 'android' && !tarFeatures(company).app) {
       return res.status(403).json({
@@ -252,6 +288,7 @@ app.post('/api/auth/register', (req, res) => {
 
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
   const company = db.prepare('SELECT * FROM companies WHERE id = ?').get(companyId);
+  user.perms = permsFor(user, company);
   res.json({ token: sign(user), user: publicUser(user), company: publicCompany(company) });
 });
 
@@ -272,6 +309,7 @@ app.post('/api/auth/login', (req, res) => {
     return res.status(401).json({ error: 'Неверный логин или пароль' });
   }
   const company = db.prepare('SELECT * FROM companies WHERE id = ?').get(user.company_id);
+  user.perms = permsFor(user, company);
   // тариф «Старт» не даёт доступа через Android-приложение (заголовок X-Client)
   if (req.headers['x-client'] === 'android' && !tarFeatures(company).app) {
     return res.status(403).json({
@@ -401,7 +439,7 @@ app.post('/api/admin/users/:id/platform-admin', auth, adminAuth, (req, res) => {
 
 // ---------- сотрудники (только директор) ----------
 app.get('/api/employees', auth, (req, res) => {
-  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  if (!hasPerm(req, 'employees')) return res.status(403).json({ error: 'Раздел доступен директору или роли с правом «Сотрудники»' });
   const users = db.prepare(
     'SELECT * FROM users WHERE company_id = ? ORDER BY created_at'
   ).all(req.user.company_id);
@@ -409,8 +447,8 @@ app.get('/api/employees', auth, (req, res) => {
 });
 
 app.post('/api/employees', auth, (req, res) => {
-  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
-  const { name, username, password, role } = req.body || {};
+  if (!hasPerm(req, 'employees')) return res.status(403).json({ error: 'Раздел доступен директору или роли с правом «Сотрудники»' });
+  const { name, username, password, role, roleId } = req.body || {};
   const company = publicCompany(req.company);
   if (!name?.trim() || !username || !password) {
     return res.status(400).json({ error: 'Заполните имя, логин и пароль' });
@@ -420,9 +458,18 @@ app.post('/api/employees', auth, (req, res) => {
   }
   if (String(password).length < 4) return res.status(400).json({ error: 'Пароль минимум 4 символа' });
   // роль может совпадать с подключённым модулем, быть директором
-  // или ролью снабжения (доступ к сметам, закупкам и объектам)
+  // или ролью снабжения (доступ к сметам, закупкам и объектам);
+  // при своей роли (roleId) базовая роль — любая из известных
   const allowedRoles = ['director', 'supply', ...company.modules];
-  if (!allowedRoles.includes(role)) {
+  if (roleId) {
+    const cr = db
+      .prepare('SELECT id FROM custom_roles WHERE id = ? AND company_id = ?')
+      .get(roleId, req.user.company_id);
+    if (!cr) return res.status(400).json({ error: 'Своя роль не найдена' });
+    if (!KNOWN_ROLES.includes(role)) {
+      return res.status(400).json({ error: 'Неизвестная базовая роль' });
+    }
+  } else if (!allowedRoles.includes(role)) {
     return res.status(400).json({ error: 'Эта роль или модуль не подключён в компании' });
   }
   const exists = db.prepare(
@@ -441,9 +488,9 @@ app.post('/api/employees', auth, (req, res) => {
 
   const id = crypto.randomUUID();
   db.prepare(
-    `INSERT INTO users (id, company_id, name, username, password_hash, role, must_change_password, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, 1, ?)`
-  ).run(id, req.user.company_id, name.trim(), String(username).toLowerCase(), bcrypt.hashSync(password, 10), role, new Date().toISOString());
+    `INSERT INTO users (id, company_id, name, username, password_hash, role, role_id, must_change_password, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`
+  ).run(id, req.user.company_id, name.trim(), String(username).toLowerCase(), bcrypt.hashSync(password, 10), role, roleId || '', new Date().toISOString());
   audit(req.user.company_id, req.user.name, null, 'employee.added', `${username} (${role})`);
 
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
@@ -451,7 +498,7 @@ app.post('/api/employees', auth, (req, res) => {
 });
 
 app.delete('/api/employees/:username', auth, (req, res) => {
-  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  if (!hasPerm(req, 'employees')) return res.status(403).json({ error: 'Раздел доступен директору или роли с правом «Сотрудники»' });
   const username = req.params.username.toLowerCase();
   if (username === req.user.username) {
     return res.status(400).json({ error: 'Нельзя удалить самого себя' });
@@ -462,6 +509,119 @@ app.delete('/api/employees/:username', auth, (req, res) => {
   if (!target) return res.status(404).json({ error: 'Сотрудник не найден' });
   db.prepare('DELETE FROM users WHERE id = ?').run(target.id);
   audit(req.user.company_id, req.user.name, null, 'employee.removed', username);
+  res.json({ ok: true });
+});
+
+// изменение сотрудника: имя, базовая роль, своя роль (разрешения)
+app.patch('/api/employees/:username', auth, (req, res) => {
+  if (!hasPerm(req, 'employees')) {
+    return res.status(403).json({ error: 'Раздел доступен директору или роли с правом «Сотрудники»' });
+  }
+  const username = req.params.username.toLowerCase();
+  const target = db
+    .prepare('SELECT * FROM users WHERE company_id = ? AND username = ?')
+    .get(req.user.company_id, username);
+  if (!target) return res.status(404).json({ error: 'Сотрудник не найден' });
+  const { name, role, roleId } = req.body || {};
+  const sets = [];
+  const params = [];
+  if (name !== undefined) {
+    if (!String(name).trim()) return res.status(400).json({ error: 'Укажите имя' });
+    sets.push('name = ?');
+    params.push(String(name).trim());
+  }
+  if (roleId !== undefined) {
+    if (!roleId) {
+      sets.push('role_id = ?');
+      params.push('');
+    } else {
+      const cr = db
+        .prepare('SELECT id FROM custom_roles WHERE id = ? AND company_id = ?')
+        .get(roleId, req.user.company_id);
+      if (!cr) return res.status(400).json({ error: 'Своя роль не найдена' });
+      sets.push('role_id = ?');
+      params.push(roleId);
+    }
+  }
+  if (role !== undefined) {
+    const mods = publicCompany(req.company).modules;
+    if (!KNOWN_ROLES.includes(role) && !mods.includes(role)) {
+      return res.status(400).json({ error: 'Неизвестная роль' });
+    }
+    sets.push('role = ?');
+    params.push(role);
+  }
+  if (!sets.length) return res.status(400).json({ error: 'Нечего менять' });
+  params.push(target.id);
+  db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...params);
+  audit(req.user.company_id, req.user.name, null, 'employee.updated', username);
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(target.id);
+  user.perms = permsFor(user, req.company);
+  res.json(publicUser(user));
+});
+
+// ---------- свои роли и комбинированные разрешения ----------
+const canManageRoles = (req) => hasPerm(req, 'settings') || hasPerm(req, 'employees');
+
+app.get('/api/roles', auth, (req, res) => {
+  const roles = db
+    .prepare('SELECT * FROM custom_roles WHERE company_id = ? ORDER BY created_at')
+    .all(req.user.company_id);
+  res.json(
+    roles.map((r) => ({ id: r.id, name: r.name, perms: JSON.parse(r.perms || '[]') }))
+  );
+});
+
+app.post('/api/roles', auth, (req, res) => {
+  if (!canManageRoles(req)) return res.status(403).json({ error: 'Управление ролями — директору' });
+  const { name, perms } = req.body || {};
+  if (!String(name || '').trim()) return res.status(400).json({ error: 'Укажите название роли' });
+  if (!Array.isArray(perms)) return res.status(400).json({ error: 'Укажите разрешения' });
+  const clean = [...new Set(perms.filter((p) => ALL_PERMS.includes(p)))];
+  const id = crypto.randomUUID();
+  db.prepare(
+    'INSERT INTO custom_roles (id, company_id, name, perms, created_at) VALUES (?, ?, ?, ?, ?)'
+  ).run(id, req.user.company_id, String(name).trim(), JSON.stringify(clean), new Date().toISOString());
+  audit(req.user.company_id, req.user.name, null, 'role.added', String(name).trim());
+  res.json({ id, name: String(name).trim(), perms: clean });
+});
+
+app.patch('/api/roles/:id', auth, (req, res) => {
+  if (!canManageRoles(req)) return res.status(403).json({ error: 'Управление ролями — директору' });
+  const r = db
+    .prepare('SELECT * FROM custom_roles WHERE id = ? AND company_id = ?')
+    .get(req.params.id, req.user.company_id);
+  if (!r) return res.status(404).json({ error: 'Роль не найдена' });
+  const { name, perms } = req.body || {};
+  const sets = [];
+  const params = [];
+  if (name !== undefined) {
+    if (!String(name).trim()) return res.status(400).json({ error: 'Укажите название роли' });
+    sets.push('name = ?');
+    params.push(String(name).trim());
+  }
+  if (perms !== undefined) {
+    if (!Array.isArray(perms)) return res.status(400).json({ error: 'Укажите разрешения' });
+    sets.push('perms = ?');
+    params.push(JSON.stringify([...new Set(perms.filter((p) => ALL_PERMS.includes(p)))]));
+  }
+  if (!sets.length) return res.status(400).json({ error: 'Нечего менять' });
+  params.push(r.id);
+  db.prepare(`UPDATE custom_roles SET ${sets.join(', ')} WHERE id = ?`).run(...params);
+  audit(req.user.company_id, req.user.name, null, 'role.updated', r.name);
+  res.json({ ok: true });
+});
+
+app.delete('/api/roles/:id', auth, (req, res) => {
+  if (!canManageRoles(req)) return res.status(403).json({ error: 'Управление ролями — директору' });
+  const r = db
+    .prepare('SELECT * FROM custom_roles WHERE id = ? AND company_id = ?')
+    .get(req.params.id, req.user.company_id);
+  if (!r) return res.status(404).json({ error: 'Роль не найдена' });
+  // сотрудники с этой ролью возвращаются на свою базовую роль
+  db.prepare('UPDATE users SET role_id = ? WHERE role_id = ? AND company_id = ?').run('', r.id, req.user.company_id);
+  db.prepare('DELETE FROM custom_roles WHERE id = ?').run(r.id);
+  audit(req.user.company_id, req.user.name, null, 'role.removed', r.name);
   res.json({ ok: true });
 });
 
@@ -1628,7 +1788,7 @@ const expensesByObject = (cid) => {
 };
 
 app.get('/api/bi/overview', auth, (req, res) => {
-  if (req.user.role !== 'director') return res.status(403).json({ error: 'Аналитика доступна директору' });
+  if (!hasPerm(req, 'analytics')) return res.status(403).json({ error: 'Аналитика доступна директору или роли с правом «Аналитика»' });
   const cid = req.user.company_id;
 
   const counts = Object.fromEntries(
@@ -1700,7 +1860,7 @@ app.get('/api/bi/overview', auth, (req, res) => {
 
 // drill-down: заявки этапа воронки с суммами
 app.get('/api/bi/drill', auth, (req, res) => {
-  if (req.user.role !== 'director') return res.status(403).json({ error: 'Аналитика доступна директору' });
+  if (!hasPerm(req, 'analytics')) return res.status(403).json({ error: 'Аналитика доступна директору или роли с правом «Аналитика»' });
   const status = String(req.query.status || '');
   if (!BI_FUNNEL.some(([id]) => id === status) && status !== 'lost') {
     return res.status(400).json({ error: 'Неизвестный этап' });
@@ -1720,7 +1880,7 @@ app.get('/api/bi/drill', auth, (req, res) => {
 
 // прогноз сроков: средний цикл выигранных заявок + риск по дедлайну (батч 6)
 app.get('/api/bi/forecast', auth, (req, res) => {
-  if (req.user.role !== 'director') return res.status(403).json({ error: 'Прогноз доступен директору' });
+  if (!hasPerm(req, 'analytics')) return res.status(403).json({ error: 'Прогноз доступен директору или роли с правом «Аналитика»' });
   const cid = req.user.company_id;
 
   const avg = db.prepare(
@@ -1759,7 +1919,7 @@ app.get('/api/bi/forecast', auth, (req, res) => {
 
 // отчёт директору за месяц в .docx
 app.post('/api/bi/report', auth, (req, res) => {
-  if (req.user.role !== 'director') return res.status(403).json({ error: 'Отчёт доступен директору' });
+  if (!hasPerm(req, 'analytics')) return res.status(403).json({ error: 'Отчёт доступен директору или роли с правом «Аналитика»' });
   const cid = req.user.company_id;
   const month = /^\d{4}-\d{2}$/.test(String(req.body?.month || ''))
     ? req.body.month
@@ -1808,10 +1968,10 @@ app.post('/api/bi/report', auth, (req, res) => {
   res.end(buf);
 });
 
-// ---------- сметы и калькуляции (бухгалтерия + директор) ----------
-// сметами пользуются бухгалтерия, директор, продавцы и снабжение
-const canEstimates = (user) =>
-  ['director', 'accounting', 'sales', 'supply'].includes(user.role);
+// ---------- сметы и калькуляции ----------
+// сметами пользуются те, у кого разрешение «сметы» (бухгалтерия, директор,
+// продавцы, снабжение — или своя роль с таким разрешением)
+const canEstimates = (user) => (user.perms || []).includes('estimates');
 
 const ESTIMATE_FORBIDDEN = 'Сметы ведёт бухгалтерия или директор';
 
@@ -1977,9 +2137,8 @@ app.delete('/api/estimates/:id', auth, (req, res) => {
   res.json({ ok: true });
 });
 
-// ---------- закупки и поставки (строители + директор) ----------
-const canPurchases = (user) =>
-  ['director', 'construction', 'supply'].includes(user.role);
+// ---------- закупки и поставки ----------
+const canPurchases = (user) => (user.perms || []).includes('purchases');
 const PURCHASE_FORBIDDEN = 'Закупки ведут строители или директор';
 
 const publicPurchase = (p) => ({
@@ -2082,11 +2241,8 @@ app.delete('/api/purchases/:id', auth, (req, res) => {
   res.json({ ok: true });
 });
 
-// ---------- объекты и календарь (строители + директор) ----------
-const canObjects = (user) =>
-  ['director', 'construction', 'accounting', 'legal', 'sales', 'supply'].includes(
-    user.role
-  );
+// ---------- объекты и календарь ----------
+const canObjects = (user) => (user.perms || []).includes('objects');
 const OBJECTS_FORBIDDEN = 'Объекты ведут строители или директор';
 
 const publicObject = (o) => ({
@@ -2409,7 +2565,7 @@ function getApiToken(companyId) {
 }
 
 app.get('/api/settings', auth, (req, res) => {
-  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  if (!hasPerm(req, 'settings')) return res.status(403).json({ error: 'Настройки доступны директору или роли с правом «Настройки»' });
   let webhooks = [];
   try {
     webhooks = db.prepare('SELECT * FROM webhooks WHERE company_id = ? ORDER BY created_at').all(req.company.id);
@@ -2451,8 +2607,26 @@ app.get('/api/settings', auth, (req, res) => {
 });
 
 // настройки автоматизации (роадмап 2.0): автораспределение, «холодные» заявки
+// включение и выключение модулей компании в настройках
+app.patch('/api/settings/modules', auth, (req, res) => {
+  if (!hasPerm(req, 'settings')) {
+    return res.status(403).json({ error: 'Настройки доступны директору или роли с правом «Настройки»' });
+  }
+  const { modules } = req.body || {};
+  if (!Array.isArray(modules)) return res.status(400).json({ error: 'Некорректный список модулей' });
+  const valid = ['dashboard', 'accounting', 'sales', 'legal', 'construction', 'estimates', 'purchases', 'objects'];
+  const clean = [...new Set(modules.filter((m) => valid.includes(m)))];
+  if (!clean.length) return res.status(400).json({ error: 'Должен остаться хотя бы один модуль' });
+  db.prepare('UPDATE companies SET modules = ? WHERE id = ?').run(JSON.stringify(clean), req.company.id);
+  audit(req.user.company_id, req.user.name, null, 'settings.modules', clean.join(', '));
+  const company = db.prepare('SELECT * FROM companies WHERE id = ?').get(req.company.id);
+  req.company = company;
+  req.user.perms = permsFor(req.user, company);
+  res.json(publicCompany(company));
+});
+
 app.patch('/api/settings/automation', auth, (req, res) => {
-  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  if (!hasPerm(req, 'settings')) return res.status(403).json({ error: 'Настройки доступны директору или роли с правом «Настройки»' });
   if (!tarFeatures(req.company).automation) {
     return res.status(403).json({ error: 'Автоматизации недоступны на тарифе «Старт». Перейдите на тариф «Бизнес».' });
   }
@@ -2479,7 +2653,7 @@ app.patch('/api/settings/automation', auth, (req, res) => {
 });
 
 app.post('/api/settings/api-token/regenerate', auth, (req, res) => {
-  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  if (!hasPerm(req, 'settings')) return res.status(403).json({ error: 'Настройки доступны директору или роли с правом «Настройки»' });
   if (!tarFeatures(req.company).api) {
     return res.status(403).json({ error: 'Открытый API недоступен на тарифах «Старт» и «Бизнес». Перейдите на тариф «Профи».' });
   }
@@ -2493,7 +2667,7 @@ app.post('/api/settings/api-token/regenerate', auth, (req, res) => {
 });
 
 app.post('/api/settings/webhooks', auth, (req, res) => {
-  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  if (!hasPerm(req, 'settings')) return res.status(403).json({ error: 'Настройки доступны директору или роли с правом «Настройки»' });
   const url = String(req.body?.url || '').trim();
   if (!/^https?:\/\/.+/.test(url)) return res.status(400).json({ error: 'Укажите корректный URL (http/https)' });
   const id = crypto.randomUUID();
@@ -2505,13 +2679,13 @@ app.post('/api/settings/webhooks', auth, (req, res) => {
 });
 
 app.delete('/api/settings/webhooks/:id', auth, (req, res) => {
-  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  if (!hasPerm(req, 'settings')) return res.status(403).json({ error: 'Настройки доступны директору или роли с правом «Настройки»' });
   db.prepare('DELETE FROM webhooks WHERE id = ? AND company_id = ?').run(req.params.id, req.company.id);
   res.json({ ok: true });
 });
 
 app.post('/api/settings/webhooks/:id/test', auth, (req, res) => {
-  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  if (!hasPerm(req, 'settings')) return res.status(403).json({ error: 'Настройки доступны директору или роли с правом «Настройки»' });
   const hook = db.prepare('SELECT * FROM webhooks WHERE id = ? AND company_id = ?').get(req.params.id, req.company.id);
   if (!hook) return res.status(404).json({ error: 'Вебхук не найден' });
   fireWebhooks(req.company.id, 'test.ping', { message: 'Проверка связи из СтройCRM' });
@@ -2727,7 +2901,7 @@ function startMailReceiver() {
 startMailReceiver();
 
 app.patch('/api/settings/mail-import', auth, (req, res) => {
-  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  if (!hasPerm(req, 'settings')) return res.status(403).json({ error: 'Настройки доступны директору или роли с правом «Настройки»' });
   if (!tarFeatures(req.company).mail) {
     return res.status(403).json({ error: 'Приём писем с заявками доступен на тарифе «Профи».' });
   }
@@ -2742,7 +2916,7 @@ app.patch('/api/settings/mail-import', auth, (req, res) => {
 
 // открыть одно входящее письмо из журнала: полный текст для просмотра
 app.get('/api/settings/mail-inbox/:id', auth, (req, res) => {
-  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  if (!hasPerm(req, 'settings')) return res.status(403).json({ error: 'Настройки доступны директору или роли с правом «Настройки»' });
   let row = null;
   try {
     row = db.prepare('SELECT * FROM mail_inbox_log WHERE id = ? AND company_id = ?').get(req.params.id, req.company.id);
@@ -2760,7 +2934,7 @@ app.get('/api/settings/mail-inbox/:id', auth, (req, res) => {
 });
 
 app.post('/api/settings/tariff', auth, (req, res) => {
-  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  if (!hasPerm(req, 'settings')) return res.status(403).json({ error: 'Настройки доступны директору или роли с правом «Настройки»' });
   const id = String(req.body?.tariff || '');
   const tar = TARIFS[id];
   if (!tar) return res.status(400).json({ error: 'Неизвестный тариф' });
@@ -2928,7 +3102,7 @@ const AUTOMATION_PRESETS = [
 ];
 
 app.get('/api/automation/rules', auth, (req, res) => {
-  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  if (!hasPerm(req, 'automation')) return res.status(403).json({ error: 'Автоматизация доступна директору или роли с правом «Автоматизация»' });
   const rules = db.prepare(
     'SELECT * FROM automation_rules WHERE company_id = ? ORDER BY created_at'
   ).all(req.company.id);
@@ -2941,7 +3115,7 @@ app.get('/api/automation/rules', auth, (req, res) => {
 });
 
 app.post('/api/automation/rules', auth, (req, res) => {
-  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  if (!hasPerm(req, 'automation')) return res.status(403).json({ error: 'Автоматизация доступна директору или роли с правом «Автоматизация»' });
   if (!tarFeatures(req.company).automation) {
     return res.status(403).json({ error: 'Автоматизации недоступны на тарифе «Старт». Перейдите на тариф «Бизнес».' });
   }
@@ -2960,7 +3134,7 @@ app.post('/api/automation/rules', auth, (req, res) => {
 });
 
 app.patch('/api/automation/rules/:id', auth, (req, res) => {
-  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  if (!hasPerm(req, 'automation')) return res.status(403).json({ error: 'Автоматизация доступна директору или роли с правом «Автоматизация»' });
   const rule = db.prepare(
     'SELECT * FROM automation_rules WHERE id = ? AND company_id = ?'
   ).get(req.params.id, req.company.id);
@@ -2978,7 +3152,7 @@ app.patch('/api/automation/rules/:id', auth, (req, res) => {
 });
 
 app.delete('/api/automation/rules/:id', auth, (req, res) => {
-  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  if (!hasPerm(req, 'automation')) return res.status(403).json({ error: 'Автоматизация доступна директору или роли с правом «Автоматизация»' });
   const rule = db.prepare(
     'SELECT * FROM automation_rules WHERE id = ? AND company_id = ?'
   ).get(req.params.id, req.company.id);
@@ -2990,7 +3164,7 @@ app.delete('/api/automation/rules/:id', auth, (req, res) => {
 
 // готовые наборы правил одним нажатием
 app.post('/api/automation/presets', auth, (req, res) => {
-  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  if (!hasPerm(req, 'automation')) return res.status(403).json({ error: 'Автоматизация доступна директору или роли с правом «Автоматизация»' });
   if (!tarFeatures(req.company).automation) {
     return res.status(403).json({ error: 'Автоматизации недоступны на тарифе «Старт». Перейдите на тариф «Бизнес».' });
   }
@@ -3015,7 +3189,7 @@ app.post('/api/automation/presets', auth, (req, res) => {
 
 // журнал срабатываний правил
 app.get('/api/automation/log', auth, (req, res) => {
-  if (req.user.role !== 'director') return res.status(403).json({ error: 'Только директор' });
+  if (!hasPerm(req, 'automation')) return res.status(403).json({ error: 'Автоматизация доступна директору или роли с правом «Автоматизация»' });
   const rows = db.prepare(
     `SELECT * FROM audit_log WHERE company_id = ? AND action IN ('rule.triggered', 'rule.assign', 'rule.status')
       ORDER BY id DESC LIMIT 100`

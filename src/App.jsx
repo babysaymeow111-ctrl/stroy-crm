@@ -3,7 +3,7 @@ import { NavLink, Route, Routes, useParams, useLocation } from 'react-router-dom
 import { modules } from './modules.js';
 import { AuthProvider, useAuth } from './auth/AuthContext.jsx';
 import { DEPARTMENTS } from './data/handoff.js';
-import { canAccess } from './data/store.js';
+import { canAccess, canPerm } from './data/store.js';
 import { roleTitle } from './data/users.js';
 import Icon from './components/Icon.jsx';
 import ChangePasswordModal from './components/ChangePasswordModal.jsx';
@@ -40,10 +40,10 @@ function ModuleRouter() {
   const { user, company } = useAuth();
 
   if (moduleId === 'employees') {
-    return user.role === 'director' ? <Employees /> : <NoAccess />;
+    return canPerm(user, 'employees') ? <Employees /> : <NoAccess />;
   }
   if (moduleId === 'settings') {
-    return user.role === 'director' ? <Settings /> : <NoAccess />;
+    return canPerm(user, 'settings') ? <Settings /> : <NoAccess />;
   }
   if (!company.modules.includes(moduleId)) {
     return (
@@ -161,7 +161,6 @@ function Shell() {
     return <Login onRegister={() => setShowRegister(true)} />;
   }
 
-  const isDirector = user.role === 'director';
   const navModules = modules.filter(
     (m) => m.id !== 'dashboard' && canAccess(user, company, m.id)
   );
@@ -218,7 +217,7 @@ function Shell() {
                   </NavLink>
                 </li>
               ))}
-              {isDirector && (
+              {canPerm(user, 'employees') && (
                 <li>
                   <NavLink
                     to="/module/employees"
@@ -231,7 +230,7 @@ function Shell() {
                   </NavLink>
                 </li>
               )}
-              {isDirector && company.features?.automation !== false && (
+              {canPerm(user, 'automation') && company.features?.automation !== false && (
                 <li>
                   <NavLink
                     to="/module/automation"
@@ -244,7 +243,7 @@ function Shell() {
                   </NavLink>
                 </li>
               )}
-              {isDirector && (
+              {canPerm(user, 'analytics') && (
                 <li>
                   <NavLink
                     to="/module/analytics"
@@ -257,7 +256,7 @@ function Shell() {
                   </NavLink>
                 </li>
               )}
-              {isDirector && (
+              {canPerm(user, 'settings') && (
                 <li>
                   <NavLink
                     to="/module/settings"
@@ -283,7 +282,7 @@ function Shell() {
           <div className="avatar">{initials(user.name)}</div>
           <div className="sidebar-user-info">
             <div className="sidebar-user-name">{user.name}</div>
-            <div className="sidebar-user-role">{roleTitle(user.role)}</div>
+            <div className="sidebar-user-role">{user.roleName || roleTitle(user.role)}</div>
           </div>
           <button
             className="icon-btn"
@@ -336,7 +335,7 @@ function Shell() {
             <Route
               path="/module/automation"
               element={
-                user.role === 'director' && company.features?.automation !== false ? (
+                canPerm(user, 'automation') && company.features?.automation !== false ? (
                   <Automation />
                 ) : (
                   <NoAccess />
@@ -345,7 +344,7 @@ function Shell() {
             />
             <Route
               path="/module/analytics"
-              element={user.role === 'director' ? <Analytics /> : <NoAccess />}
+              element={canPerm(user, 'analytics') ? <Analytics /> : <NoAccess />}
             />
             <Route path="/module/:moduleId" element={<ModuleRouter />} />
             <Route path="*" element={<NotFound />} />

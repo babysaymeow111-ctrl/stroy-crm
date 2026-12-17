@@ -188,6 +188,12 @@ function canEditLead(lead, user) {
   return STATUS_DEPT[lead.status] === user.role;
 }
 
+// Привилегии директора: просмотр всех заявок, перенос и удаление чужих.
+// Разрешение «Заявки» (manage_leads) — базовое: работа с заявками без
+// просмотра чужих и переноса.
+const isDirectorPriv = (user) =>
+  user.role === 'director' || (user.perms || []).includes('director');
+
 const canUploadDocs = (user) => (user.perms || []).includes('documents');
 
 // ---------- авторизация ----------
@@ -706,13 +712,13 @@ app.post('/api/leads', auth, (req, res) => {
   }
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
-  let owner = hasPerm(req, 'manage_leads') && b.owner ? b.owner : req.user.username;
+  let owner = isDirectorPriv(req.user) && b.owner ? b.owner : req.user.username;
   // автораспределение (роадмап 2.0): директор создаёт заявку без ответственного —
   // распределяем между продавцами выбранным способом (очередь или наименьшая загрузка).
   // на тарифах без автоматизаций (features.automation) не распределяем
   const auto = getAutomation(req.company);
   if (
-    hasPerm(req, 'manage_leads') &&
+    isDirectorPriv(req.user) &&
     tarFeatures(req.company).automation &&
     auto.autoAssign !== false &&
     !b.owner
@@ -749,19 +755,19 @@ app.patch('/api/leads/:id', auth, (req, res) => {
   }
   // директор может передать заявку другому продавцу
   if (b.owner !== undefined) {
-    if (!hasPerm(req, 'manage_leads')) {
-      return res.status(403).json({
-        error: 'Перенос заявок доступен сотрудникам с правом «Заявки: все и перенос»',
-      });
+    if (!isDirectorPriv(req.user)) {
+      return res
+        .status(403)
+        .json({ error: 'Перенос заявок — привилегия директора' });
     }
     const target = db.prepare(
       'SELECT * FROM users WHERE company_id = ? AND username = ?'
     ).get(req.user.company_id, String(b.owner).toLowerCase());
-    // цель переноса — сотрудник с разрешением «Заявки: все и перенос»
+    // цель переноса — сотрудник с разрешением «Заявки»
     if (!target || !(permsFor(target, req.company) || []).includes('manage_leads')) {
       return res
         .status(400)
-        .json({ error: 'Новый ответственный — сотрудник с правом «Заявки: все и перенос»' });
+        .json({ error: 'Новый ответственный — сотрудник с разрешением «Заявки»' });
     }
     if (target.username !== lead.owner) {
       sets.push('owner = ?');
@@ -810,7 +816,7 @@ app.delete('/api/leads/:id', auth, (req, res) => {
     'SELECT * FROM leads WHERE id = ? AND company_id = ?'
   ).get(req.params.id, req.user.company_id);
   if (!lead) return res.status(404).json({ error: 'Заявка не найдена' });
-  if (!hasPerm(req, 'manage_leads') && lead.owner !== req.user.username) {
+  if (!isDirectorPriv(req.user) && lead.owner !== req.user.username) {
     return res.status(403).json({ error: 'Удалить может автор или директор' });
   }
   const docs = db.prepare('SELECT stored_path FROM documents WHERE lead_id = ?').all(lead.id);

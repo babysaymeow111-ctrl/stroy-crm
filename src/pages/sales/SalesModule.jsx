@@ -93,7 +93,7 @@ export default function SalesModule() {
   };
 
   // директор передаёт заявку другому продавцу
-  // кому можно передать заявку: сотрудники с разрешением «Заявки: все и перенос»
+  // кому можно передать заявку: сотрудники с разрешением «Заявки»
   const salesUsers = employees.filter((e) => (e.perms || []).includes('manage_leads'));
   const reassign = async (leadId, ownerUsername) => {
     try {
@@ -137,7 +137,7 @@ export default function SalesModule() {
     return c;
   }, [leads]);
 
-  const isDirector = canPerm(user, 'manage_leads');
+  const isDirector = canPerm(user, 'director');
 
   // быстрый ввод: черновик из письма/звонка → форма с подтверждением
   const applyQuickDraft = (draft) => {

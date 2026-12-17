@@ -54,7 +54,8 @@ export function canUploadDocs(user) {
 export function leadsForSales(leads, user) {
   if (!user) return [];
   if (Array.isArray(user.perms)) {
-    if (user.perms.includes('manage_leads')) return leads;
+    // просмотр всех заявок — привилегия директора
+    if (user.perms.includes('director')) return leads;
     return leads.filter((l) => l.ownerUsername === user.username);
   }
   if (user.role === 'director') return leads;

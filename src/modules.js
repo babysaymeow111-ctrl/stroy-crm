@@ -66,7 +66,7 @@ export const SPECIAL_PERM_LABELS = {
   automation: 'Автоматизация',
   analytics: 'Аналитика',
   documents: 'Загрузка документов',
-  manage_leads: 'Заявки: все и перенос',
+  manage_leads: 'Заявки',
   director: 'Права директора',
 };
 

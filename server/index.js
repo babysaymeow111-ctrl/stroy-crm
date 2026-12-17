@@ -757,15 +757,11 @@ app.patch('/api/leads/:id', auth, (req, res) => {
     const target = db.prepare(
       'SELECT * FROM users WHERE company_id = ? AND username = ?'
     ).get(req.user.company_id, String(b.owner).toLowerCase());
-    // любой сотрудник с доступом к заявкам: sales-роль, директор или
-    // своя роль с доступом к модулю «sales»
-    const targetSales =
-      target &&
-      (target.role === 'sales' ||
-        target.role === 'director' ||
-        (permsFor(target, req.company) || []).includes('sales'));
-    if (!targetSales) {
-      return res.status(400).json({ error: 'Новый ответственный — сотрудник с доступом к заявкам' });
+    // цель переноса — сотрудник с разрешением «Заявки: все и перенос»
+    if (!target || !(permsFor(target, req.company) || []).includes('manage_leads')) {
+      return res
+        .status(400)
+        .json({ error: 'Новый ответственный — сотрудник с правом «Заявки: все и перенос»' });
     }
     if (target.username !== lead.owner) {
       sets.push('owner = ?');

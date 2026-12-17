@@ -759,7 +759,8 @@ export default function LeadPanel({
                 Прикрепить файл
               </button>
               <span className="doc-hint">
-                PDF, Excel, Word, BIMx, GLB — до 2 МБ (BIMx и GLB — до 150 МБ)
+                PDF, Excel, Word, BIMx, GLB, DAE — до 2 МБ (BIMx, GLB, DAE — до 150 МБ). DAE
+                автоматически конвертируется в GLB для 3D-прогулки.
               </span>
             </div>
           )}

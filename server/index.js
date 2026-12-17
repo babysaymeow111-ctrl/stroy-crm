@@ -10,6 +10,7 @@ import { execFile } from 'node:child_process';
 import { createSign } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { db, seedIfEmpty, UPLOADS_DIR } from './db.js';
+import { daeToGlb } from '../src/dae/daeToGlb.js';
 import { simpleParser } from 'mailparser';
 import { createServer as createNetServer } from 'node:net';
 
@@ -21,8 +22,8 @@ const DOC_MAX_SIZE = 2 * 1024 * 1024; // 2 МБ
 // BIMx-прогулки и 3D-модели бывают тяжёлыми — для них отдельный лимит
 const DOC_MAX_SIZE_BIG = 150 * 1024 * 1024; // 150 МБ
 const maxDocSize = (name) =>
-  /\.(bimx|glb)$/i.test(String(name || '')) ? DOC_MAX_SIZE_BIG : DOC_MAX_SIZE;
-const DOC_ACCEPT = ['.pdf', '.xls', '.xlsx', '.doc', '.docx', '.bimx', '.glb'];
+  /\.(bimx|glb|dae)$/i.test(String(name || '')) ? DOC_MAX_SIZE_BIG : DOC_MAX_SIZE;
+const DOC_ACCEPT = ['.pdf', '.xls', '.xlsx', '.doc', '.docx', '.bimx', '.glb', '.dae'];
 
 // какой отдел ведёт статус заявки (серверная копия правила из фронта)
 const STATUS_DEPT = {
@@ -828,7 +829,7 @@ app.post('/api/leads/:id/documents', auth, (req, res) => {
   const { name, mime, size, dataUrl } = req.body || {};
   if (!name?.trim() || !dataUrl) return res.status(400).json({ error: 'Файл не передан' });
   const ext = DOC_ACCEPT.find((e) => name.toLowerCase().endsWith(e));
-  if (!ext) return res.status(400).json({ error: 'Допустимые форматы: PDF, Excel, Word, BIMx, GLB' });
+  if (!ext) return res.status(400).json({ error: 'Допустимые форматы: PDF, Excel, Word, BIMx, GLB, DAE' });
   if (size > maxDocSize(name)) {
     return res
       .status(400)
@@ -855,8 +856,41 @@ app.post('/api/leads/:id/documents', auth, (req, res) => {
   audit(req.user.company_id, req.user.name, lead.id, 'document.uploaded', name.trim());
 
   const doc = db.prepare('SELECT * FROM documents WHERE id = ?').get(id);
+  if (ext === '.dae') convertDaeToGlbDoc(lead, req.user, doc, null);
   res.json(publicDoc(doc));
 });
+
+// .dae → .glb: автоконверсия и прикрепление glb-копии к заявке.
+// Текстуры берутся из папки рядом с DAE ('./textures/...'), если есть.
+function convertDaeToGlbDoc(lead, user, daeDoc, srcDir) {
+  try {
+    const text = readFileSync(daeDoc.stored_path, 'utf8');
+    const { glb } = daeToGlb(text, srcDir || dirname(daeDoc.stored_path));
+    const glbId = crypto.randomUUID();
+    const glbName = daeDoc.name.replace(/\.dae$/i, '') + '.glb';
+    const glbPath = join(UPLOADS_DIR, `${glbId}.glb`);
+    writeFileSync(glbPath, Buffer.from(glb));
+    db.prepare(
+      `INSERT INTO documents (id, company_id, lead_id, name, mime, size, stored_path, uploaded_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      glbId,
+      user.company_id,
+      lead.id,
+      glbName,
+      'model/gltf-binary',
+      Buffer.byteLength(glb),
+      glbPath,
+      user.name,
+      new Date().toISOString()
+    );
+    audit(user.company_id, user.name, lead.id, 'document.uploaded', `${glbName} (автоконверсия из DAE)`);
+    return db.prepare('SELECT * FROM documents WHERE id = ?').get(glbId);
+  } catch (e) {
+    console.warn('[dae→glb] автоконверсия не удалась:', e && e.message);
+    return null;
+  }
+}
 
 // Сохранить файл с диска как документ заявки. Бросает {status, message} при ошибках.
 function storeDocument(lead, user, filePath) {
@@ -867,7 +901,7 @@ function storeDocument(lead, user, filePath) {
   }
   const ext = extname(filePath).toLowerCase();
   if (!DOC_ACCEPT.includes(ext)) {
-    throw { status: 400, message: 'Допустимые форматы: PDF, Excel, Word, BIMx, GLB' };
+    throw { status: 400, message: 'Допустимые форматы: PDF, Excel, Word, BIMx, GLB, DAE' };
   }
   const size = statSync(filePath).size;
   if (size > maxDocSize(filePath)) {
@@ -892,6 +926,7 @@ function storeDocument(lead, user, filePath) {
     ext === '.pdf' ? 'application/pdf'
     : ext === '.glb' ? 'model/gltf-binary'
     : ext === '.bimx' ? 'application/octet-stream'
+    : ext === '.dae' ? 'model/vnd.collada+xml'
     : ext === '.xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     : ext === '.xls' ? 'application/vnd.ms-excel'
     : ext === '.docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
@@ -904,7 +939,9 @@ function storeDocument(lead, user, filePath) {
   if (lead.owner && lead.owner !== user.username) {
     notify(user.company_id, lead.owner, lead.id, `${user.name} прикрепил(а) файл «${name}» к заявке «${lead.title}»`);
   }
-  return db.prepare('SELECT * FROM documents WHERE id = ?').get(id);
+  const doc = db.prepare('SELECT * FROM documents WHERE id = ?').get(id);
+  if (ext === '.dae') convertDaeToGlbDoc(lead, user, doc, dirname(filePath));
+  return doc;
 }
 
 // Прикрепление файла по пути на диске — работает без диалога выбора файла.

@@ -774,6 +774,16 @@ a {
   border-color: #587950;
 }
 
+/* список пропущенных строк в окне импорта заявок */
+.import-skipped {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--ink-secondary);
+  max-height: 240px;
+  overflow-y: auto;
+}
+
 .portal-signed {
   background: #e7efe3;
   border-radius: 10px;

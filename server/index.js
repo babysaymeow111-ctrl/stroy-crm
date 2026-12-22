@@ -737,6 +737,100 @@ app.post('/api/leads', auth, (req, res) => {
   res.json(publicLead(lead));
 });
 
+// импорт заявок из Excel: клиент разбирает файл и присылает строки.
+// статус и ответственный сверяются с сотрудниками компании,
+// нераспознанные строки возвращаются в skipped
+app.post('/api/leads/import', auth, (req, res) => {
+  const rows = Array.isArray(req.body?.leads) ? req.body.leads : [];
+  if (!rows.length) return res.status(400).json({ error: 'В файле нет строк для импорта' });
+  if (!canAccess(req.user, req.company, 'sales')) {
+    return res.status(403).json({ error: 'Нет доступа к продажам' });
+  }
+  const q = leadQuota(req.company);
+  if (q.limit && q.used + rows.length > q.limit) {
+    return res.status(403).json({
+      error: `Лимит тарифа «${tariffOf(req.company).title}»: ${q.limit} заявок в месяц — в файле ${rows.length}, свободно ${Math.max(0, q.limit - q.used)}.`,
+    });
+  }
+  const STATUS_IDS = new Set([
+    'new', 'work', 'quote', 'contract', 'legal', 'accounting', 'construction', 'done', 'lost',
+  ]);
+  const STATUS_LABELS = {
+    'новая': 'new',
+    'в работе': 'work',
+    'смета отправлена': 'quote',
+    'договор отправлен': 'contract',
+    'у юриста': 'legal',
+    'у бухгалтера': 'accounting',
+    'строительство': 'construction',
+    'готово': 'done',
+    'проиграна': 'lost',
+  };
+  const users = db
+    .prepare('SELECT id, name, username FROM users WHERE company_id = ?')
+    .all(req.user.company_id);
+  const findUser = (v) => {
+    const s = String(v || '').trim().toLowerCase();
+    if (!s) return null;
+    return users.find((u) => u.username === s || u.name.toLowerCase() === s) || null;
+  };
+  const now = new Date().toISOString();
+  const skipped = [];
+  let created = 0;
+  rows.forEach((r, i) => {
+    const rowNo = i + 1;
+    const title = String(r.title || '').trim();
+    if (!title) {
+      skipped.push({ row: rowNo, title: '', reason: 'нет названия заявки' });
+      return;
+    }
+    let owner = req.user.username;
+    if (r.owner && String(r.owner).trim()) {
+      const u = findUser(r.owner);
+      if (!u) {
+        skipped.push({ row: rowNo, title, reason: `ответственный «${r.owner}» не найден` });
+        return;
+      }
+      owner = u.username;
+    }
+    let status = 'new';
+    const st = String(r.status || '').trim().toLowerCase().replace(/ё/g, 'е');
+    if (st) {
+      if (STATUS_IDS.has(st)) status = st;
+      else if (STATUS_LABELS[st]) status = STATUS_LABELS[st];
+      else {
+        skipped.push({ row: rowNo, title, reason: `неизвестный статус «${r.status}»` });
+        return;
+      }
+    }
+    const deadline = String(r.deadline || '').trim();
+    const id = crypto.randomUUID();
+    db.prepare(
+      `INSERT INTO leads (id, company_id, owner, title, client, phone, object, comment, status, deadline, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      id,
+      req.user.company_id,
+      owner,
+      title,
+      String(r.client || ''),
+      String(r.phone || ''),
+      String(r.object || ''),
+      String(r.comment || ''),
+      status,
+      deadline,
+      now,
+      now
+    );
+    audit(req.user.company_id, req.user.name, id, 'lead.created', `${title} (импорт)`);
+    fireWebhooks(req.user.company_id, 'lead.created', { id, title });
+    const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(id);
+    runAutomationRules(req.user.company_id, 'lead.created', lead);
+    created += 1;
+  });
+  res.json({ created, skipped, total: rows.length });
+});
+
 app.patch('/api/leads/:id', auth, (req, res) => {
   const lead = db.prepare(
     'SELECT * FROM leads WHERE id = ? AND company_id = ?'

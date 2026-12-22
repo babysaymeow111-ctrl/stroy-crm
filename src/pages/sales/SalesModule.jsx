@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as XLSX from 'xlsx';
+import { api } from '../../api/client.js';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { LEAD_STATUS, statusInfo } from './leadStatus.jsx';
 import { leadsForSales, canUploadDocs } from '../../data/leads.js';
@@ -32,6 +34,8 @@ export default function SalesModule() {
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [bulkStatus, setBulkStatus] = useState('work');
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [importResult, setImportResult] = useState(null);
+  const fileRef = useRef(null);
 
   // отделы меняют заявки на сервере — перечитываем, пока модуль открыт
   const reload = useCallback(() => {
@@ -192,6 +196,89 @@ export default function SalesModule() {
     ]);
   };
 
+  // ——— импорт заявок из Excel ———
+  const IMPORT_COLS = [
+    ['title', ['заявка', 'название', 'тема', 'title']],
+    ['client', ['клиент', 'customer', 'заказчик']],
+    ['phone', ['телефон', 'phone', 'тел']],
+    ['object', ['объект', 'object', 'адрес']],
+    ['owner', ['менеджер', 'ответственный', 'owner', 'продавец']],
+    ['status', ['статус', 'status', 'этап']],
+    ['deadline', ['срок', 'дедлайн', 'deadline', 'срок заявки']],
+    ['comment', ['комментарий', 'comment', 'примечание']],
+  ];
+  const normHeader = (s) => String(s || '').trim().toLowerCase().replace(/ё/g, 'е');
+
+  const downloadImportTemplate = () =>
+    exportExcel('шаблон-заявок.xlsx', [
+      {
+        name: 'Заявки',
+        rows: [
+          ['Заявка', 'Клиент', 'Телефон', 'Объект', 'Менеджер', 'Статус', 'Срок', 'Комментарий'],
+          [
+            'Дом из бруса 8x8',
+            'Иванов Иван',
+            '+7 900 000-00-00',
+            'ул. Ленина 8',
+            'Климентьева Вероника',
+            'Новая',
+            '2026-03-01',
+            'пример строки — замените данными',
+          ],
+        ],
+      },
+    ]);
+
+  const importLeadsFile = async (file) => {
+    try {
+      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      if (!ws) throw new Error('В файле нет листов');
+      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
+      const cols = {};
+      let headerIdx = -1;
+      rows.forEach((row, i) => {
+        if (headerIdx >= 0) return;
+        row.forEach((cell, c) => {
+          const n = normHeader(cell);
+          for (const [key, names] of IMPORT_COLS) {
+            if (cols[key] === undefined && names.includes(n)) cols[key] = c;
+          }
+        });
+        if (cols.title !== undefined) headerIdx = i;
+      });
+      if (headerIdx < 0) {
+        throw new Error(
+          'Не найдена строка заголовков: в первой строке листа должно быть название колонки «Заявка» (или «Клиент», «Телефон»…)'
+        );
+      }
+      const leads = [];
+      for (let i = headerIdx + 1; i < rows.length; i++) {
+        const row = rows[i];
+        const get = (k) => (cols[k] === undefined ? '' : String(row[cols[k]] ?? '').trim());
+        if (!get('title') && !get('client') && !get('phone')) continue;
+        leads.push({
+          title: get('title'),
+          client: get('client'),
+          phone: get('phone'),
+          object: get('object'),
+          owner: get('owner'),
+          status: get('status'),
+          deadline: get('deadline'),
+          comment: get('comment'),
+        });
+      }
+      if (!leads.length) throw new Error('В файле нет строк с заявками');
+      const res = await api('/leads/import', { method: 'POST', body: { leads } });
+      setImportResult(res);
+      await reload();
+    } catch (e) {
+      alert(e.message);
+    } finally {
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  };
+
   return (
     <>
       <div className="page-header">
@@ -212,6 +299,30 @@ export default function SalesModule() {
             <Icon name="settings" />
             Из письма/звонка
           </button>
+          <button
+            className="btn-secondary"
+            onClick={() => fileRef.current && fileRef.current.click()}
+            title="Загрузить заявки из файла Excel"
+          >
+            Импорт
+          </button>
+          <button
+            className="btn-secondary"
+            onClick={downloadImportTemplate}
+            title="Скачать шаблон Excel для импорта"
+          >
+            Шаблон
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".xlsx,.xls"
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const f = e.target.files && e.target.files[0];
+              if (f) importLeadsFile(f);
+            }}
+          />
           <button className="btn-secondary" onClick={exportExcelLeads} title="Выгрузить в Excel">
             <Icon name="file" />
             Экспорт
@@ -374,6 +485,40 @@ export default function SalesModule() {
           onSubmit={(data) => saveEdit(editing.id, data)}
           onCancel={() => setEditing(null)}
         />
+      )}
+
+      {importResult && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setImportResult(null);
+          }}
+        >
+          <div className="modal">
+            <h2 className="modal-title">
+              <Icon name="file" /> Импорт заявок из Excel
+            </h2>
+            <p>
+              Создано заявок: <b>{importResult.created}</b> из {importResult.total}.
+            </p>
+            {importResult.skipped.length > 0 && (
+              <>
+                <p className="settings-hint">Пропущены строки:</p>
+                <ul className="import-skipped">
+                  {importResult.skipped.map((s) => (
+                    <li key={s.row}>
+                      Строка {s.row}: {s.reason}
+                      {s.title ? ` — «${s.title}»` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <button className="btn-primary" onClick={() => setImportResult(null)}>
+              Закрыть
+            </button>
+          </div>
+        </div>
       )}
     </>
   );

@@ -349,6 +349,21 @@ a {
   height: 14px;
 }
 
+.pool-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 8px;
+}
+
+.pool-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
 .btn-primary.danger {
   background: #b3402f;
 }

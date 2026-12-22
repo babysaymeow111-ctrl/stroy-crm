@@ -723,7 +723,7 @@ app.post('/api/leads', auth, (req, res) => {
     auto.autoAssign !== false &&
     !b.owner
   ) {
-    const pick = pickSalesByMode(req.company.id, auto.assignMode);
+    const pick = pickSalesByMode(req.company.id, auto.assignMode, auto.assignPool);
     if (pick) owner = pick;
   }
   db.prepare(
@@ -2979,6 +2979,19 @@ app.patch('/api/settings/automation', auth, (req, res) => {
       b.assignMode === 'least_loaded' || b.assignMode === 'round_robin'
         ? b.assignMode
         : cur.assignMode,
+    assignPool: Array.isArray(b.assignPool)
+      ? [
+          ...new Set(
+            b.assignPool.filter(
+              (u) =>
+                typeof u === 'string' &&
+                db
+                  .prepare('SELECT 1 AS x FROM users WHERE company_id = ? AND username = ?')
+                  .get(req.company.id, u)
+            )
+          ),
+        ]
+      : cur.assignPool,
   };
   db.prepare('UPDATE companies SET automation = ? WHERE id = ?')
     .run(JSON.stringify(next), req.company.id);
@@ -3099,7 +3112,7 @@ function createLeadFromMail(company, draft, sourceInfo) {
   const auto = getAutomation(company);
   let owner = 'director';
   if (tarFeatures(company).automation && auto.autoAssign !== false) {
-    owner = pickSalesByMode(company.id, auto.assignMode) || owner;
+    owner = pickSalesByMode(company.id, auto.assignMode, auto.assignPool) || owner;
   }
   if (!db.prepare('SELECT 1 AS x FROM users WHERE company_id = ? AND username = ?').get(company.id, owner)) {
     const any = db
@@ -3303,16 +3316,32 @@ function getAutomation(company) {
     autoAssign: a.autoAssign !== false,
     staleDays: Number(a.staleDays) > 0 ? Number(a.staleDays) : 7,
     assignMode: a.assignMode === 'least_loaded' ? 'least_loaded' : 'round_robin',
+    // круг автораспределения: usernames; пусто — между всеми кандидатами
+    assignPool: Array.isArray(a.assignPool) ? a.assignPool : [],
   };
+}
+
+// кандидаты автораспределения: сотрудники с правом «Заявки» или ролью «Продажи»;
+// если компания задала круг (assignPool) — только сотрудники из него
+function salesPool(companyId, pool) {
+  const company = db.prepare('SELECT * FROM companies WHERE id = ?').get(companyId);
+  const users = db.prepare('SELECT * FROM users WHERE company_id = ?').all(companyId);
+  const set = new Set(Array.isArray(pool) ? pool : []);
+  return users
+    .filter((u) => {
+      const perms = permsFor(u, company);
+      return u.role === 'sales' || perms.includes('manage_leads');
+    })
+    .filter((u) => (set.size ? set.has(u.username) : true))
+    .map((u) => u.username)
+    .sort();
 }
 
 // распределение между продавцами по очереди (round-robin):
 // каждый новый автозаявка уходит следующему продавцу по списку.
 // Курсор rrIndex хранится в настройках компании, чтобы пережил перезапуск.
-function pickNextSales(companyId) {
-  const rows = db.prepare(
-    `SELECT username FROM users WHERE company_id = ? AND role = 'sales' ORDER BY username ASC`
-  ).all(companyId);
+function pickNextSales(companyId, pool) {
+  const rows = salesPool(companyId, pool);
   if (!rows.length) return null;
   let a = {};
   try {
@@ -3321,7 +3350,7 @@ function pickNextSales(companyId) {
     );
   } catch { a = {}; }
   const idx = Number.isFinite(Number(a.rrIndex)) ? Number(a.rrIndex) : 0;
-  const pick = rows[idx % rows.length].username;
+  const pick = rows[idx % rows.length];
   a.rrIndex = (idx + 1) % 1000000;
   db.prepare('UPDATE companies SET automation = ? WHERE id = ?')
     .run(JSON.stringify(a), companyId);
@@ -3329,22 +3358,27 @@ function pickNextSales(companyId) {
 }
 
 // продавец с наименьшим числом активных заявок
-function pickLeastLoadedSales(companyId) {
-  const rows = db.prepare(
-    `SELECT u.username,
-            (SELECT COUNT(*) FROM leads l
-              WHERE l.owner = u.username AND l.company_id = ?
-                AND l.status NOT IN ('done', 'lost')) AS n
-       FROM users u
-      WHERE u.company_id = ? AND u.role = 'sales'
-      ORDER BY n ASC, u.name ASC`
-  ).all(companyId, companyId);
-  return rows.length ? rows[0].username : null;
+function pickLeastLoadedSales(companyId, pool) {
+  const rows = salesPool(companyId, pool);
+  if (!rows.length) return null;
+  const q = rows.map(() => '?').join(',');
+  const cnt = db
+    .prepare(
+      `SELECT owner AS username, COUNT(*) AS n FROM leads
+        WHERE company_id = ? AND owner IN (${q}) AND status NOT IN ('done', 'lost')
+        GROUP BY owner`
+    )
+    .all(companyId, ...rows);
+  const load = new Map(cnt.map((r) => [r.username, r.n]));
+  rows.sort((a, b) => (load.get(a) || 0) - (load.get(b) || 0) || a.localeCompare(b));
+  return rows[0];
 }
 
 // выбор продавца по способу распределения: round_robin | least_loaded
-function pickSalesByMode(companyId, mode) {
-  return mode === 'least_loaded' ? pickLeastLoadedSales(companyId) : pickNextSales(companyId);
+function pickSalesByMode(companyId, mode, pool) {
+  return mode === 'least_loaded'
+    ? pickLeastLoadedSales(companyId, pool)
+    : pickNextSales(companyId, pool);
 }
 
 // движок правил автоматизации: «когда событие → делать действие» (роадмап 2.0)
@@ -3352,8 +3386,9 @@ function pickSalesByMode(companyId, mode) {
 // действия: notify (owner | director | username), assign (username | round_robin | least_loaded), set_status
 function runAutomationRules(companyId, event, lead, prevStatus = '') {
   // на тарифах без автоматизаций (features.automation) движок не работает
+  let comp = null;
   try {
-    const comp = db.prepare('SELECT tariff FROM companies WHERE id = ?').get(companyId);
+    comp = db.prepare('SELECT * FROM companies WHERE id = ?').get(companyId);
     if (comp && !tarFeatures(comp).automation) return;
   } catch { /* нет таблицы — продолжаем как раньше */ }
   let rules;
@@ -3384,12 +3419,13 @@ function runAutomationRules(companyId, event, lead, prevStatus = '') {
         }
       } else if (r.action_type === 'assign') {
         // 'round_robin' — по очереди, 'least_loaded' (и пустое) — наименее загруженному
+        const pool = getAutomation(comp || { automation: '{}' }).assignPool;
         const pick =
           r.action_value && r.action_value !== 'least_loaded' && r.action_value !== 'round_robin'
             ? r.action_value
             : r.action_value === 'least_loaded'
-              ? pickLeastLoadedSales(companyId)
-              : pickNextSales(companyId);
+              ? pickLeastLoadedSales(companyId, pool)
+              : pickNextSales(companyId, pool);
         if (pick && pick !== lead.owner) {
           db.prepare('UPDATE leads SET owner = ?, updated_at = ? WHERE id = ?')
             .run(pick, new Date().toISOString(), lead.id);

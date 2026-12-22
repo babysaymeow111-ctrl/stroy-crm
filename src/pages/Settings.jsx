@@ -14,7 +14,7 @@ export default function Settings() {
   const [copied, setCopied] = useState(false);
   const [addrCopied, setAddrCopied] = useState(false);
   const [mailDetail, setMailDetail] = useState(null);
-  const { company, refreshMe } = useAuth();
+  const { company, employees, refreshMe } = useAuth();
 
   const reload = useCallback(async () => {
     try {
@@ -261,6 +261,43 @@ export default function Settings() {
               <option value="round_robin">По очереди</option>
               <option value="least_loaded">Наименее загруженному</option>
             </select>
+          </div>
+          <div className="integration-row" style={{ alignItems: 'flex-start' }}>
+            <span>
+              <b>Круг автораспределения</b>
+              <span className="settings-hint">
+                {' '}— между кем распределять новые заявки; ничего не выбрано — между всеми
+                сотрудниками с правом «Заявки»
+              </span>
+              <span className="pool-list">
+                {employees.map((e) => {
+                  const pool = data.automation?.assignPool ?? [];
+                  const on = pool.includes(e.username);
+                  return (
+                    <label key={e.id} className="pool-item">
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        disabled={feats.automation === false}
+                        onChange={() =>
+                          run(() =>
+                            api('/settings/automation', {
+                              method: 'PATCH',
+                              body: {
+                                assignPool: on
+                                  ? pool.filter((u) => u !== e.username)
+                                  : [...pool, e.username],
+                              },
+                            })
+                          )
+                        }
+                      />
+                      {e.name}
+                    </label>
+                  );
+                })}
+              </span>
+            </span>
           </div>
           <div className="integration-row">
             <span>

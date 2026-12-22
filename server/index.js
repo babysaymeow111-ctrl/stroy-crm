@@ -927,6 +927,42 @@ app.delete('/api/leads/:id', auth, (req, res) => {
   res.json({ ok: true });
 });
 
+// пакетное удаление выбранных заявок
+app.post('/api/leads/bulk-delete', auth, (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+  if (!ids.length) return res.status(400).json({ error: 'Не выбраны заявки' });
+  const isDir = isDirectorPriv(req.user);
+  let deleted = 0;
+  const skipped = [];
+  for (const id of ids) {
+    const lead = db
+      .prepare('SELECT * FROM leads WHERE id = ? AND company_id = ?')
+      .get(id, req.user.company_id);
+    if (!lead) {
+      skipped.push({ id, title: '', reason: 'заявка не найдена' });
+      continue;
+    }
+    if (!isDir && lead.owner !== req.user.username) {
+      skipped.push({ id: lead.id, title: lead.title, reason: 'нет прав на удаление' });
+      continue;
+    }
+    const docs = db.prepare('SELECT stored_path FROM documents WHERE lead_id = ?').all(lead.id);
+    for (const d of docs) if (existsSync(d.stored_path)) rmSync(d.stored_path);
+    db.prepare('DELETE FROM documents WHERE lead_id = ?').run(lead.id);
+    db.prepare('DELETE FROM leads WHERE id = ?').run(lead.id);
+    audit(req.user.company_id, req.user.name, null, 'lead.deleted', lead.title);
+    deleted += 1;
+  }
+  audit(
+    req.user.company_id,
+    req.user.name,
+    null,
+    'lead.bulk_deleted',
+    `удалено заявок: ${deleted}`
+  );
+  res.json({ deleted, skipped });
+});
+
 // ---------- документы ----------
 app.get('/api/leads/:id/documents', auth, (req, res) => {
   const lead = db.prepare(

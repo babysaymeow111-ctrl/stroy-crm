@@ -349,6 +349,14 @@ a {
   height: 14px;
 }
 
+.btn-primary.danger {
+  background: #b3402f;
+}
+
+.btn-primary.danger:hover {
+  background: #9c3527;
+}
+
 .btn-secondary {
   display: inline-flex;
   align-items: center;

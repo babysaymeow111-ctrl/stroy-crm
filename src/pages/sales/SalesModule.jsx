@@ -11,6 +11,7 @@ import {
   patchLead,
   deleteLeadApi,
   bulkUpdate,
+  bulkDelete,
 } from '../../api/leadsApi.js';
 import Icon from '../../components/Icon.jsx';
 import LeadForm from './LeadForm.jsx';
@@ -179,6 +180,25 @@ export default function SalesModule() {
     }
   };
 
+  const applyBulkDelete = async () => {
+    if (!selectedIds.size) return;
+    const n = selectedIds.size;
+    if (!confirm(`Удалить выбранные заявки (${n})? Заявки и их файлы будут удалены безвозвратно.`)) return;
+    setBulkBusy(true);
+    try {
+      const r = await bulkDelete([...selectedIds]);
+      setSelectedIds(new Set());
+      await reload();
+      const parts = [`Удалено заявок: ${r.deleted}`];
+      if (r.skipped?.length) parts.push(`пропущено: ${r.skipped.length}`);
+      alert(parts.join('. '));
+    } catch (e) {
+      alert(e.message);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   // выгрузка заявок в Excel (.xlsx)
   const exportExcelLeads = () => {
     exportExcel(`заявки-${new Date().toISOString().slice(0, 10)}.xlsx`, [
@@ -231,10 +251,27 @@ export default function SalesModule() {
       },
     ]);
 
+  // «15.05.26» / «15.05.2026» / «5/15/26» → «2026-05-15» для сервера
+  const normalizeDate = (s) => {
+    const t = String(s || '').trim();
+    const m = t.match(/^(\d{1,2})[./](\d{1,2})[./](\d{2,4})$/);
+    if (!m) return t;
+    const y = m[3].length === 2 ? '20' + m[3] : m[3];
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    // слэш — м/д/гг (месяц первым), точка — дд/мм/гг
+    const slash = t.includes('/');
+    const day = slash ? b : a;
+    const mon = slash ? a : b;
+    return `${y}-${String(mon).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  };
+
   const importLeadsFile = async (file) => {
     try {
       const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-      const ws = wb.Sheets[wb.SheetNames[0]];
+      // лист «Импорт заявок» приоритетнее остальных
+      const sheetName = wb.SheetNames.find((n) => /импорт/i.test(n)) || wb.SheetNames[0];
+      const ws = wb.Sheets[sheetName];
       if (!ws) throw new Error('В файле нет листов');
       const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
       const cols = {};
@@ -267,7 +304,7 @@ export default function SalesModule() {
           owner: get('owner'),
           status: get('status'),
           deadline: get('deadline'),
-          createdAt: get('createdAt'),
+          createdAt: normalizeDate(get('createdAt')),
           comment: get('comment'),
         });
       }
@@ -408,6 +445,13 @@ export default function SalesModule() {
                 disabled={bulkBusy}
               >
                 {bulkBusy ? 'Применяю…' : 'Применить статус'}
+              </button>
+              <button
+                className="btn-primary danger"
+                onClick={applyBulkDelete}
+                disabled={bulkBusy}
+              >
+                {bulkBusy ? 'Удаляю…' : 'Удалить выбранные'}
               </button>
               <button
                 className="btn-secondary"

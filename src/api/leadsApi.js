@@ -38,6 +38,10 @@ export const quickDraft = (text) =>
 export const bulkUpdate = (ids, status, notifyOwners) =>
   api('/leads/bulk', { method: 'POST', body: { ids, status, notifyOwners } });
 
+// пакетное удаление выбранных заявок
+export const bulkDelete = (ids) =>
+  api('/leads/bulk-delete', { method: 'POST', body: { ids } });
+
 // автопакет документов по заявке (роадмап 2.0)
 export const docPack = (leadId) =>
   api(`/leads/${encodeURIComponent(leadId)}/doc-pack`, { method: 'POST' });

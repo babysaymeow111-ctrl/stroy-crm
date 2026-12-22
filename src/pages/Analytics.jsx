@@ -128,6 +128,7 @@ export default function Analytics() {
               <p className="settings-hint">На этом этапе заявок нет.</p>
             )}
             {drill.rows && drill.rows.length > 0 && (
+              <div className="table-scroll">
               <table className="data-table">
                 <thead>
                   <tr>
@@ -148,6 +149,7 @@ export default function Analytics() {
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
           </div>
         )}
@@ -161,6 +163,7 @@ export default function Analytics() {
         {data.pnl.length === 0 ? (
           <p className="settings-hint">Данных пока нет: утвердите смету или укажите сумму закупки.</p>
         ) : (
+          <div className="table-scroll">
           <table className="data-table">
             <thead>
               <tr>
@@ -181,11 +184,13 @@ export default function Analytics() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </section>
 
       <section className="panel bi-section">
         <h2>Менеджеры</h2>
+        <div className="table-scroll">
         <table className="data-table">
           <thead>
             <tr>
@@ -206,6 +211,7 @@ export default function Analytics() {
             ))}
           </tbody>
         </table>
+        </div>
       </section>
 
       <section className="panel bi-section">
@@ -219,6 +225,7 @@ export default function Analytics() {
           <p className="settings-hint">Активных заявок нет.</p>
         )}
         {forecast && forecast.rows && forecast.rows.length > 0 && (
+          <div className="table-scroll">
           <table className="data-table">
             <thead>
               <tr>
@@ -249,6 +256,7 @@ export default function Analytics() {
               })}
             </tbody>
           </table>
+          </div>
         )}
       </section>
 

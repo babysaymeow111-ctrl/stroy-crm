@@ -2014,6 +2014,18 @@ tbody tr:hover {
   align-items: start;
 }
 
+/* на узких экранах панель заявки встаёт под списком, а не сбоку */
+@media (max-width: 960px) {
+  .split-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lead-panel {
+    position: static;
+    max-height: none;
+  }
+}
+
 /* кликабельные строки таблиц (выбор заявки для панели) */
 .row-clickable {
   cursor: pointer;

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { isNative } from '../api/client.js';
 import { canInstallPwa, promptInstallPwa, onPwaPromptAvailable } from '../pwa.js';
 import AndroidIcon from './AndroidIcon.jsx';
@@ -14,13 +15,16 @@ export default function PwaBanner() {
     () => localStorage.getItem(DISMISS_KEY) === '1'
   );
   const android = /Android/i.test(navigator.userAgent);
+  const location = useLocation();
+  // клиентскому порталу не нужны упоминания приложения, apk и pwa
+  const isPortal = location.pathname.startsWith('/portal/');
 
   useEffect(
     () => onPwaPromptAvailable(() => setAvailable(canInstallPwa())),
     []
   );
 
-  if (isNative() || dismissed || !available) return null;
+  if (isNative() || isPortal || dismissed || !available) return null;
 
   const dismiss = () => {
     setDismissed(true);

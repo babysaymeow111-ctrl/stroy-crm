@@ -753,11 +753,19 @@ a {
 .portal-chat-form input,
 .portal-inline-form input {
   flex: 1;
+  /* иначе поле не сжимается уже ширины экрана и кнопка уходит за край */
+  min-width: 0;
   border: 1px solid var(--border-hairline);
   border-radius: 8px;
   padding: 8px 10px;
   font: inherit;
   font-size: 14px;
+}
+
+.portal-chat-form button,
+.portal-inline-form button {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .portal-chat-form input:focus,
@@ -1973,6 +1981,26 @@ tbody tr:hover {
   display: flex;
   gap: 6px;
   flex-shrink: 0;
+}
+
+/* узкие экраны: карточка портала уже, кнопки документов переносятся */
+@media (max-width: 480px) {
+  .portal-page {
+    padding: 12px 8px;
+  }
+
+  .portal-card {
+    padding: 16px;
+  }
+
+  .doc-row {
+    flex-wrap: wrap;
+  }
+
+  .doc-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
 }
 
 /* ============================================================

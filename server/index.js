@@ -785,13 +785,13 @@ app.post('/api/leads/import', auth, (req, res) => {
       return;
     }
     let owner = req.user.username;
+    // ответственный из файла может не завестись в компании — тогда заявка
+    // остаётся у импортирующего, а имя менеджера уходит в комментарий
+    let extraNote = '';
     if (r.owner && String(r.owner).trim()) {
       const u = findUser(r.owner);
-      if (!u) {
-        skipped.push({ row: rowNo, title, reason: `ответственный «${r.owner}» не найден` });
-        return;
-      }
-      owner = u.username;
+      if (u) owner = u.username;
+      else extraNote = `; менеджер в файле: ${String(r.owner).trim()}`;
     }
     let status = 'new';
     const st = String(r.status || '').trim().toLowerCase().replace(/ё/g, 'е');
@@ -816,7 +816,7 @@ app.post('/api/leads/import', auth, (req, res) => {
       String(r.client || ''),
       String(r.phone || ''),
       String(r.object || ''),
-      String(r.comment || ''),
+      String(r.comment || '') + extraNote,
       status,
       deadline,
       now,

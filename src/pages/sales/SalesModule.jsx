@@ -199,8 +199,8 @@ export default function SalesModule() {
   // ——— импорт заявок из Excel ———
   const IMPORT_COLS = [
     ['title', ['заявка', 'название', 'тема', 'title']],
-    ['client', ['клиент', 'customer', 'заказчик']],
-    ['phone', ['телефон', 'phone', 'тел']],
+    ['client', ['клиент', 'customer', 'заказчик', 'имя клиента']],
+    ['phone', ['телефон', 'phone', 'тел', 'номер телефона']],
     ['object', ['объект', 'object', 'адрес']],
     ['owner', ['менеджер', 'ответственный', 'owner', 'продавец']],
     ['status', ['статус', 'status', 'этап']],

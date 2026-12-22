@@ -205,6 +205,7 @@ export default function SalesModule() {
     ['owner', ['менеджер', 'ответственный', 'owner', 'продавец']],
     ['status', ['статус', 'status', 'этап']],
     ['deadline', ['срок', 'дедлайн', 'deadline', 'срок заявки']],
+    ['createdAt', ['дата', 'дата создания', 'создана', 'дата заявки']],
     ['comment', ['комментарий', 'comment', 'примечание']],
   ];
   const normHeader = (s) => String(s || '').trim().toLowerCase().replace(/ё/g, 'е');
@@ -214,7 +215,7 @@ export default function SalesModule() {
       {
         name: 'Заявки',
         rows: [
-          ['Заявка', 'Клиент', 'Телефон', 'Объект', 'Менеджер', 'Статус', 'Срок', 'Комментарий'],
+          ['Заявка', 'Клиент', 'Телефон', 'Объект', 'Менеджер', 'Статус', 'Срок', 'Дата создания', 'Комментарий'],
           [
             'Дом из бруса 8x8',
             'Иванов Иван',
@@ -223,6 +224,7 @@ export default function SalesModule() {
             'Климентьева Вероника',
             'Новая',
             '2026-03-01',
+            '2026-01-15',
             'пример строки — замените данными',
           ],
         ],
@@ -265,6 +267,7 @@ export default function SalesModule() {
           owner: get('owner'),
           status: get('status'),
           deadline: get('deadline'),
+          createdAt: get('createdAt'),
           comment: get('comment'),
         });
       }

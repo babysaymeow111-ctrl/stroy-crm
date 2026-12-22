@@ -804,6 +804,12 @@ app.post('/api/leads/import', auth, (req, res) => {
       }
     }
     const deadline = String(r.deadline || '').trim();
+    // дата создания из файла (если передана) — иначе текущий момент
+    let createdAt = now;
+    if (r.createdAt) {
+      const d = new Date(r.createdAt);
+      if (!isNaN(d.getTime())) createdAt = d.toISOString();
+    }
     const id = crypto.randomUUID();
     db.prepare(
       `INSERT INTO leads (id, company_id, owner, title, client, phone, object, comment, status, deadline, created_at, updated_at)
@@ -819,8 +825,8 @@ app.post('/api/leads/import', auth, (req, res) => {
       String(r.comment || '') + extraNote,
       status,
       deadline,
-      now,
-      now
+      createdAt,
+      createdAt
     );
     audit(req.user.company_id, req.user.name, id, 'lead.created', `${title} (импорт)`);
     fireWebhooks(req.user.company_id, 'lead.created', { id, title });

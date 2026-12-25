@@ -100,15 +100,14 @@ export default function SalesModule() {
 
   // директор передаёт заявку другому продавцу
   // кому можно передать заявку: сотрудники с разрешением «Заявки»
-  const salesUsers = employees.filter((e) => (e.perms || []).includes('manage_leads'));
-  // кого можно выбрать в фильтре «по менеджеру»: все, кто может владеть заявкой —
-  // роль «Продажи», право «Заявки» или «Права директора»
-  const ownerCandidates = employees.filter(
+  // доступ к продажам = модуль «Продажи» или право «Заявки»: такие сотрудники
+  // могут владеть заявками — они в переносах и в фильтре «по менеджеру»
+  const salesUsers = employees.filter(
     (e) =>
-      e.role === 'sales' ||
-      (e.perms || []).includes('manage_leads') ||
-      (e.perms || []).includes('director')
+      (e.perms || []).includes('sales') ||
+      (e.perms || []).includes('manage_leads')
   );
+  const ownerCandidates = salesUsers;
   const reassign = async (leadId, ownerUsername) => {
     try {
       await patchLead(leadId, { owner: ownerUsername });

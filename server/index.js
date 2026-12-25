@@ -863,11 +863,12 @@ app.patch('/api/leads/:id', auth, (req, res) => {
     const target = db.prepare(
       'SELECT * FROM users WHERE company_id = ? AND username = ?'
     ).get(req.user.company_id, String(b.owner).toLowerCase());
-    // цель переноса — сотрудник с разрешением «Заявки»
-    if (!target || !(permsFor(target, req.company) || []).includes('manage_leads')) {
+    // цель переноса — сотрудник с доступом к продажам
+    const tperms = permsFor(target, req.company) || [];
+    if (!target || !(tperms.includes('manage_leads') || tperms.includes('sales'))) {
       return res
         .status(400)
-        .json({ error: 'Новый ответственный — сотрудник с разрешением «Заявки»' });
+        .json({ error: 'Новый ответственный — сотрудник с доступом к продажам' });
     }
     if (target.username !== lead.owner) {
       sets.push('owner = ?');

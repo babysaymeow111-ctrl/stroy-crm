@@ -16,6 +16,8 @@ import { db } from './db.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 export const MAIL_HOST = 'stroycrm-pro.ru';
+// стандартные папки ящика: Outlook ожидает их в списке, даже если пустые
+const FOLDERS = ['INBOX', 'Sent', 'Drafts', 'Trash', 'Junk'];
 const IMAP_PORT = 143;
 const IMAPS_PORT = 993;
 const CERT_FILE = join(__dirname, 'data', 'mail-cert.pem');
@@ -233,9 +235,16 @@ function handleImapConnection(sock0, tlsEnabled) {
   let literal = null;  // { tag, rest, need } — ждём {N}-литерал от клиента (APPEND)
   let idleTag = null;  // { tag } — ждём DONE в режиме IDLE
   let idleAuth = null; // { tag } — ждём base64-продолжение AUTHENTICATE
+  let condstoreOn = false; // включён ли CONDSTORE через ENABLE
+  if (process.env.IMAP_DEBUG) {
+    console.log(`[imap conn] tls=${tlsEnabled} remote=${sock0.remoteAddress}:${sock0.remotePort} local=${sock0.localPort}`);
+  }
 
   const write = (s) => { try { sock.write(Buffer.isBuffer(s) ? s : Buffer.from(s, 'utf8')); } catch { /* клиент отключился */ } };
-  const send = (s) => write(s + '\r\n');
+  const send = (s) => {
+    if (process.env.IMAP_DEBUG) console.log('[imap dbg] S: ' + String(s).slice(0, 160));
+    write(s + '\r\n');
+  };
   // ответ с литералом: строка с {N}, затем N байт данных, затем CRLF и закрывающая скобка
   const sendLiteral = (line, data) => {
     const dataBuf = Buffer.isBuffer(data) ? data : Buffer.from(String(data), 'utf8');
@@ -243,13 +252,33 @@ function handleImapConnection(sock0, tlsEnabled) {
   };
   const done = (tag, status, text) => send(`${tag} ${status} ${text || 'completed'}`.trimEnd());
 
+  // завершение AUTHENTICATE PLAIN: base64 «\0user\0pass»
+  const finishAuth = (tag, b64) => {
+    let user = '';
+    let pass = '';
+    try {
+      const dec = Buffer.from(String(b64).trim(), 'base64').toString('utf8').split('\0');
+      user = dec[1] || dec[0] || '';
+      pass = dec[2] ?? '';
+    } catch { /* пустой continue */ }
+    const row = getMailboxByAddress(user);
+    if (!row || !row.password_hash || !bcrypt.compareSync(String(pass), row.password_hash)) {
+      return done(tag, 'NO', '[AUTHENTICATE] credentials rejected');
+    }
+    authed = { row };
+    return done(tag, 'OK', '[AUTHENTICATE] login completed');
+  };
+
   const caps = () => {
-    const list = ['IMAP4rev1', 'LITERAL+', 'NAMESPACE', 'IDLE'];
-    if (!tlsEnabled) { list.push('STARTTLS'); if (TLS) list.push('LOGINDISABLED', 'AUTH=PLAIN'); }
+    const list = ['IMAP4rev1', 'LITERAL+', 'NAMESPACE', 'IDLE', 'CONDSTORE', 'AUTH=PLAIN'];
+    if (!tlsEnabled) { list.push('STARTTLS'); if (TLS) list.push('LOGINDISABLED'); }
     return list.join(' ');
   };
 
-  const loadMessages = (name) => (name === 'Sent' ? sentMessages(authed.row.company_id) : inboxMessages(authed.row.company_id));
+  const loadMessages = (name) =>
+    name === 'Sent' ? sentMessages(authed.row.company_id)
+      : name === 'INBOX' ? inboxMessages(authed.row.company_id)
+        : []; // Drafts/Trash/Junk — пустые, но существующие
 
   const respondSelect = (tag, name, readOnly) => {
     const messages = loadMessages(name);
@@ -443,23 +472,12 @@ function handleImapConnection(sock0, tlsEnabled) {
   };
 
   const handleCommand = (preTag, line, literalData) => {
+    if (process.env.IMAP_DEBUG) console.log('[imap dbg] C: ' + String(line).slice(0, 160));
     // продолжение AUTHENTICATE: base64-строка без тега
     if (idleAuth && (preTag === null || preTag === undefined || preTag === '')) {
       const t = idleAuth.tag;
       idleAuth = null;
-      let user = '';
-      let pass = '';
-      try {
-        const dec = Buffer.from(line.trim(), 'base64').toString('utf8').split('\0');
-        user = dec[1] || dec[0] || '';
-        pass = dec[2] ?? '';
-      } catch { /* пустой continue */ }
-      const row = getMailboxByAddress(user);
-      if (!row || !row.password_hash || !bcrypt.compareSync(String(pass), row.password_hash)) {
-        return done(t, 'NO', '[AUTHENTICATE] credentials rejected');
-      }
-      authed = { row };
-      return done(t, 'OK', '[AUTHENTICATE] login completed');
+      return finishAuth(t, line.trim());
     }
     // DONE в режиме IDLE приходит без тега
     if (idleTag && (preTag === null || preTag === undefined || preTag === '')) {
@@ -515,9 +533,11 @@ function handleImapConnection(sock0, tlsEnabled) {
           send('* NAMESPACE (("" "/")) NIL NIL');
           return done(tag, 'OK', 'NAMESPACE completed');
         case 'AUTHENTICATE': {
-          // PLAIN: клиент присылает base64 «\0user\0pass» после вызова «+ »
-          if (!/^PLAIN$/i.test(args.trim())) return done(tag, 'BAD', 'Only AUTHENTICATE PLAIN');
-          send('+ ' + Buffer.from('', 'utf8').toString('base64'));
+          // PLAIN в двух формах: «AUTHENTICATE PLAIN <base64>» или вызов «+ » и base64 отдельной строкой
+          const parts = splitArgs(args);
+          if (!/^PLAIN$/i.test(parts[0] || '')) return done(tag, 'BAD', 'Only AUTHENTICATE PLAIN');
+          if (parts[1]) return finishAuth(tag, parts[1]);
+          send('+ ');
           idleAuth = { tag };
           return;
         }
@@ -529,18 +549,30 @@ function handleImapConnection(sock0, tlsEnabled) {
           return done(tag, 'OK', `${cmd} completed`);
         case 'LIST': case 'LSUB': {
           const name = splitArgs(args).pop() || '';
-          const base = /sent/i.test(name) ? 'Sent' : /inbox/i.test(name) || name === '*' || name === '%' ? 'INBOX' : null;
-          if (!base) return done(tag, 'OK', `${cmd} completed`); // чужие ящики не показываем
-          const attrs = cmd === 'LSUB' ? '' : '\\HasNoChildren';
-          send(`* ${cmd} (${attrs}) "." ${quote(base)}`);
+          if (name === '' || name === '"') {
+            // корневой ящик: Outlook-прокси ждёт его в ответе
+            if (cmd === 'LIST') send('* LIST (\\Noselect) "." ""');
+            return done(tag, 'OK', `${cmd} completed`);
+          }
+          const want = name === '*' || name === '%'
+            ? FOLDERS
+            : FOLDERS.filter((f) => new RegExp(`^${f}$`, 'i').test(name.replace(/^["']|["']$/g, '')));
+          for (const f of want) {
+            const attrs = cmd === 'LSUB' ? '' : f === 'INBOX' ? '\\HasNoChildren' : '\\HasNoChildren';
+            send(`* ${cmd} (${attrs}) "." ${quote(f)}`);
+          }
           return done(tag, 'OK', `${cmd} completed`);
         }
         case 'SELECT': case 'EXAMINE': {
           if (!authed) return done(tag, 'NO', 'Not authenticated');
-          const name = (splitArgs(args)[0] || 'INBOX');
-          if (!/^(inbox|sent)$/i.test(name)) return done(tag, 'NO', 'Mailbox does not exist');
-          return respondSelect(tag, /^sent$/i.test(name) ? 'Sent' : 'INBOX', cmd === 'EXAMINE');
+          const name = (splitArgs(args)[0] || 'INBOX').replace(/^["']|["']$/g, '');
+          const folder = FOLDERS.find((f) => f.toLowerCase() === name.toLowerCase());
+          if (!folder) return done(tag, 'NO', 'Mailbox does not exist');
+          return respondSelect(tag, folder, cmd === 'EXAMINE');
         }
+        case 'ENABLE':
+          condstoreOn = /condstore/i.test(args);
+          return done(tag, 'OK', 'ENABLE completed');
         case 'CREATE': case 'SUBSCRIBE': case 'UNSUBSCRIBE': case 'DELETE':
           return done(tag, 'OK', `${cmd} completed`);
         case 'STATUS': {
@@ -620,6 +652,7 @@ function handleImapConnection(sock0, tlsEnabled) {
 
   // приём данных: разбор на строки, поддержка {N}-литералов в конце строки (APPEND)
   const feed = (text) => {
+    if (process.env.IMAP_DEBUG) console.log('[imap raw] ' + JSON.stringify(String(text).slice(0, 200)));
     buf += text;
     for (;;) {
       if (literal) {

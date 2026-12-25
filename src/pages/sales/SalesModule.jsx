@@ -25,6 +25,7 @@ export default function SalesModule() {
   const { user, company, employees } = useAuth();
   const [allLeads, setAllLeads] = useState([]);
   const [filter, setFilter] = useState('all');
+  const [ownerFilter, setOwnerFilter] = useState('');
   const [search, setSearch] = useState('');
   const [view, setView] = useState('table');
   const [showForm, setShowForm] = useState(false);
@@ -100,6 +101,14 @@ export default function SalesModule() {
   // директор передаёт заявку другому продавцу
   // кому можно передать заявку: сотрудники с разрешением «Заявки»
   const salesUsers = employees.filter((e) => (e.perms || []).includes('manage_leads'));
+  // кого можно выбрать в фильтре «по менеджеру»: все, кто может владеть заявкой —
+  // роль «Продажи», право «Заявки» или «Права директора»
+  const ownerCandidates = employees.filter(
+    (e) =>
+      e.role === 'sales' ||
+      (e.perms || []).includes('manage_leads') ||
+      (e.perms || []).includes('director')
+  );
   const reassign = async (leadId, ownerUsername) => {
     try {
       await patchLead(leadId, { owner: ownerUsername });
@@ -127,13 +136,13 @@ export default function SalesModule() {
     );
   }, [leads, search]);
 
-  const visible = useMemo(
-    () =>
-      filter === 'all'
-        ? searched
-        : searched.filter((l) => l.status === filter),
-    [searched, filter]
-  );
+  const visible = useMemo(() => {
+    const byStatus =
+      filter === 'all' ? searched : searched.filter((l) => l.status === filter);
+    return ownerFilter
+      ? byStatus.filter((l) => l.ownerUsername === ownerFilter)
+      : byStatus;
+  }, [searched, filter, ownerFilter]);
 
   const counts = useMemo(() => {
     const c = { all: leads.length };
@@ -399,6 +408,21 @@ export default function SalesModule() {
               onChange={(e) => setSearch(e.target.value)}
               aria-label="Поиск по заявкам"
             />
+            <select
+              className="input"
+              style={{ width: 210 }}
+              value={ownerFilter}
+              onChange={(e) => setOwnerFilter(e.target.value)}
+              aria-label="Фильтр по менеджеру"
+              title="Показать заявки, которые ведёт выбранный менеджер"
+            >
+              <option value="">Все менеджеры</option>
+              {ownerCandidates.map((e) => (
+                <option key={e.username} value={e.username}>
+                  {e.name}
+                </option>
+              ))}
+            </select>
             {view === 'table' ? (
               <div className="filter-pills" role="group" aria-label="Фильтр по статусу">
                 <button

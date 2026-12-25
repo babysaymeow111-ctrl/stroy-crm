@@ -7,3 +7,4 @@ android/local.properties
 android/.gradle
 android/app/build
 server/fcm-service-account.json
+server/data/*.pem

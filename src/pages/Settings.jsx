@@ -14,6 +14,8 @@ export default function Settings() {
   const [copied, setCopied] = useState(false);
   const [addrCopied, setAddrCopied] = useState(false);
   const [mailDetail, setMailDetail] = useState(null);
+  const [mailbox, setMailbox] = useState(null);
+  const [mbPassword, setMbPassword] = useState('');
   const { company, employees, refreshMe } = useAuth();
 
   const reload = useCallback(async () => {
@@ -24,9 +26,19 @@ export default function Settings() {
     }
   }, []);
 
+  // параметры личного ящика для Outlook (IMAP): 404 — ящика нет, блок скрываем
+  const reloadMailbox = useCallback(async () => {
+    try {
+      setMailbox(await api('/settings/mailbox'));
+    } catch {
+      setMailbox(null);
+    }
+  }, []);
+
   useEffect(() => {
     reload();
-  }, [reload]);
+    reloadMailbox();
+  }, [reload, reloadMailbox]);
 
   const run = async (fn) => {
     setBusy(true);
@@ -80,6 +92,14 @@ export default function Settings() {
       setError(e.message);
     }
   };
+
+  // смена пароля личного ящика (старый пароль не требуется)
+  const changeMailboxPassword = () =>
+    run(async () => {
+      await api('/settings/mailbox', { method: 'PATCH', body: { password: mbPassword } });
+      setMbPassword('');
+      await reloadMailbox();
+    });
 
   const currentTariff = data.tariffs.find((t) => t.id === data.tariff);
   // возможности текущего тарифа: скрываем/блокируем недоступные разделы
@@ -515,6 +535,75 @@ export default function Settings() {
           )}
         </div>
       </div>
+
+      {/* ---- Почтовый ящик: подключение в Outlook (IMAP) ---- */}
+      {mailbox && (
+        <div className="table-card" style={{ marginTop: 20 }}>
+          <div className="table-head-bar">
+            <span className="card-title">Почтовый ящик: подключение в Outlook</span>
+          </div>
+          <div className="settings-block">
+            <p className="settings-hint">
+              Ящик компании можно открыть в Outlook и другом почтовом клиенте по
+              протоколу IMAP. Подключайтесь как учётную запись IMAP, используя
+              параметры ниже: вход по полному адресу ящика и его паролю.
+            </p>
+            <div className="integration-row">
+              <span><b>Адрес ящика (логин)</b></span>
+              <code style={{ fontSize: 14 }}>{mailbox.login}</code>
+            </div>
+            <div className="integration-row">
+              <span><b>Сервер IMAP</b></span>
+              <code style={{ fontSize: 14 }}>{mailbox.imap?.host}</code>
+            </div>
+            <div className="integration-row">
+              <span><b>Порт</b></span>
+              <code style={{ fontSize: 14 }}>{mailbox.imap?.port}</code>
+            </div>
+            <div className="integration-row">
+              <span><b>Шифрование</b></span>
+              <span>{mailbox.imap?.tls ? 'STARTTLS (или TLS, порт 993)' : 'нет'}</span>
+            </div>
+            {mailbox.password && (
+              <div className="integration-row">
+                <span>
+                  <b>Пароль ящика</b>
+                  <span className="settings-hint"> — сгенерирован при первом открытии, сохраните его</span>
+                </span>
+                <code style={{ fontSize: 14 }}>{mailbox.password}</code>
+              </div>
+            )}
+            <label className="integration-row">
+              <span>
+                <b>Новый пароль ящика</b>
+                <span className="settings-hint"> — задайте свой пароль для входа в Outlook</span>
+              </span>
+              <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <input
+                  type="text"
+                  value={mbPassword}
+                  disabled={busy}
+                  placeholder="минимум 4 символа"
+                  onChange={(e) => setMbPassword(e.target.value)}
+                />
+                <button
+                  className="btn-secondary"
+                  disabled={busy || mbPassword.trim().length < 4}
+                  onClick={changeMailboxPassword}
+                >
+                  Сменить пароль
+                </button>
+              </span>
+            </label>
+            {mbPassword === '' && mailbox.hasPassword && (
+              <p className="settings-hint">
+                В Outlook подключайтесь как IMAP: сервер {mailbox.imap?.host}, порт{' '}
+                {mailbox.imap?.port}, логин {mailbox.login} и пароль ящика.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
 
       {mailDetail && (
         <div

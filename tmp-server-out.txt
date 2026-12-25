@@ -1,2 +1,0 @@
-[mail] SMTP-приёмник не запущен: listen EADDRINUSE: address already in use 0.0.0.0:25
-[stroycrm] порт 3001 уже занят — сервер, видимо, уже запущен

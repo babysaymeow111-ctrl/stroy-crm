@@ -564,6 +564,17 @@ export default function Settings() {
               <span><b>Шифрование</b></span>
               <span>{mailbox.imap?.tls ? 'STARTTLS (или TLS, порт 993)' : 'нет'}</span>
             </div>
+            <div className="integration-row">
+              <span>
+                <b>Сервер SMTP (отправка)</b>
+                <span className="settings-hint"> — мастер учётной записи Outlook проверяет его; те же логин и пароль</span>
+              </span>
+              <code style={{ fontSize: 14 }}>{mailbox.smtp?.host}</code>
+            </div>
+            <div className="integration-row">
+              <span><b>Порт SMTP</b></span>
+              <code style={{ fontSize: 14 }}>{mailbox.smtp?.port} (STARTTLS) или {mailbox.smtp?.port465} (TLS)</code>
+            </div>
             {mailbox.password && (
               <div className="integration-row">
                 <span>

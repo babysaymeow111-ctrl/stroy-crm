@@ -5,12 +5,13 @@
 // не настроена — папка существует для симметрии, Outlook может класть туда копии).
 // Сертификат: server/data/mail-cert.pem + mail-key.pem (self-signed, node-forge);
 // при наличии — STARTTLS на 143 и implicit TLS на 993. Без сертификата — без TLS.
-import { createServer as createNetServer } from 'node:net';
+import { createServer as createNetServer, connect as netConnect } from 'node:net';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as createTlsServer, createSecureContext, TLSSocket } from 'node:tls';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import dns from 'node:dns';
 import bcrypt from 'bcryptjs';
 import { db } from './db.js';
 
@@ -691,7 +692,236 @@ function handleImapConnection(sock0, tlsEnabled) {
   sock.on('data', (chunk) => feed(chunk.toString('utf8')));
 }
 
-// ---------- запуск ----------
+// ---------- SMTP submission (587 STARTTLS / 465 TLS) ----------
+// Нужен мастеру добавления учётной записи Outlook: он проверяет исходящий
+// сервер и требует методы проверки подлинности. Отправка наружу — через реле.
+const SMTP_PORT = 587;
+const SMTPS_PORT = 465;
+
+async function relayVia(host, fromAddr, toAddr, raw) {
+  return new Promise((resolve) => {
+    const s = netConnect({ host, port: 25 }, () => {});
+    let buf = '';
+    let stage = 0;
+    const fail = (why) => { try { s.destroy(); } catch {} resolve(why); };
+    const ok = () => { try { s.end(); } catch {} resolve(null); };
+    const timeout = setTimeout(() => fail('timeout'), 20000);
+    s.on('error', (e) => { clearTimeout(timeout); fail(e.message); });
+    s.on('data', (d) => {
+      buf += d.toString();
+      for (;;) {
+        const nl = buf.indexOf('\r\n');
+        if (nl < 0) break;
+        const line = buf.slice(0, nl);
+        buf = buf.slice(nl + 2);
+        const code = Number(line.slice(0, 3));
+        if (stage === 0) {
+          if (code !== 220) return fail('greeting ' + line);
+          stage = 1;
+          s.write('EHLO ' + MAIL_HOST + '\r\n');
+        } else if (stage === 1) {
+          if (code === 250 && /^250 /.test(line)) { stage = 2; s.write(`MAIL FROM:<${fromAddr}>\r\n`); }
+          else if (code === 250 && /^250-/.test(line)) { /* продолжение multiline-ответа EHLO */ }
+          else return fail('ehlo ' + line);
+        } else if (stage === 2) {
+          if (code !== 250 && code !== 251) return fail('mail from ' + line);
+          stage = 3;
+          s.write(`RCPT TO:<${toAddr}>\r\n`);
+        } else if (stage === 3) {
+          if (code !== 250 && code !== 251) return fail('rcpt ' + line);
+          stage = 4;
+          s.write('DATA\r\n');
+        } else if (stage === 4) {
+          if (code !== 354) return fail('data ' + line);
+          stage = 5;
+          s.write(raw.replace(/^\./gm, '..') + '\r\n.\r\n');
+        } else if (stage === 5) {
+          if (code !== 250) return fail('accept ' + line);
+          stage = 6;
+          s.write('QUIT\r\n');
+          clearTimeout(timeout);
+          ok();
+        }
+      }
+    });
+  });
+}
+
+function handleSmtpConnection(sock0, tlsEnabled) {
+  let sock = sock0;
+  let tlsActive = tlsEnabled;
+  let buf = '';
+  let authed = null;   // { row: mail_inbox }
+  let mailFrom = '';
+  let rcpts = [];
+  let dataMode = false;
+  let dataLines = [];
+  let authWait = '';   // 'user' | 'pass' при AUTH LOGIN
+
+  const send = (s) => { try { sock.write(s + '\r\n'); } catch { /* клиент отключился */ } };
+  const checkAuth = (user, pass) => {
+    const row = getMailboxByAddress(user);
+    if (!row || !row.password_hash || !bcrypt.compareSync(String(pass), row.password_hash)) return null;
+    return row;
+  };
+  const finishData = () => {
+    const raw = dataLines.join('\r\n');
+    const head = raw.split(/\r\n\r\n|\n\n/)[0] || '';
+    const get = (h) => {
+      const m = head.match(new RegExp(`^${h}:\\s*(.+)$`, 'im'));
+      return m ? m[1].trim() : '';
+    };
+    const to = get('To') || rcpts.join(', ');
+    const subject = get('Subject') || '(без темы)';
+    const body = raw.slice(raw.indexOf('\r\n\r\n') >= 0 ? raw.indexOf('\r\n\r\n') + 4 : raw.indexOf('\n\n') + 2);
+    const id = randomUUID();
+    db.prepare(
+      'INSERT INTO mail_sent (id, company_id, mail_inbox_id, from_addr, to_addr, subject, body, created_at, status) VALUES (?,?,?,?,?,?,?,?,?)'
+    ).run(
+      id,
+      authed?.row.company_id || '',
+      authed?.row.id || '',
+      mailFrom || authed?.row.address || '',
+      to,
+      subject.slice(0, 200),
+      body.slice(0, 20000),
+      new Date().toISOString(),
+      'queued'
+    );
+    // релеим наружу в фоне; статус поменяем в mail_sent
+    (async () => {
+      const domains = [...new Set(String(to).replace(/[<>]/g, '').split(/[,;]\s*/).filter(Boolean).map((a) => (a.split('@')[1] || '').toLowerCase()).filter(Boolean))];
+      let status = 'queued';
+      for (const dom of domains) {
+        let mxs = [];
+        try {
+          mxs = (await dns.promises.resolveMx(dom)).sort((a, b) => a.priority - b.priority).map((m) => m.exchange);
+        } catch { /* нет MX */ }
+        if (!mxs.length) {
+          try { mxs = await dns.promises.resolve4(dom); } catch { /* нет A */ }
+        }
+        if (!mxs.length) { status = 'relay failed: no MX for ' + dom; continue; }
+        let okErr = null;
+        for (const host of mxs.slice(0, 2)) {
+          const err = await relayVia(host, mailFrom || authed?.row.address || '', to, raw);
+          if (!err) { okErr = null; break; }
+          okErr = err;
+        }
+        status = okErr ? 'relay failed: ' + okErr : 'sent via ' + domains.join(',');
+      }
+      try { db.prepare('UPDATE mail_sent SET status = ? WHERE id = ?').run(status, id); } catch { /* не критично */ }
+      console.log(`[mail] отправка ${id} → ${to}: ${status}`);
+    })();
+    send('250 OK queued');
+    dataLines = [];
+  };
+
+  const processLine = (line) => {
+    if (dataMode) {
+      if (line === '.') { dataMode = false; finishData(); return; }
+      dataLines.push(line.replace(/^\./, ''));
+      return;
+    }
+    const up = line.toUpperCase();
+    if (up.startsWith('EHLO') || up.startsWith('HELO')) {
+      mailFrom = '';
+      rcpts = [];
+      const ext = tlsActive ? ['AUTH PLAIN LOGIN', 'SIZE 26214400'] : ['STARTTLS', 'AUTH PLAIN LOGIN', 'SIZE 26214400'];
+      send('250-' + MAIL_HOST);
+      for (const e of ext) send('250-' + e);
+      send('250 END');
+      return;
+    }
+    if (up === 'STARTTLS') {
+      if (tlsActive || !TLS) return send('454 TLS not available');
+      send('220 Ready to start TLS');
+      try {
+        const prev = sock;
+        prev.removeAllListeners('data');
+        sock = new TLSSocket(prev, { isServer: true, cert: TLS.cert, key: TLS.key });
+        sock.on('data', (c) => feedSmtp(c.toString('utf8')));
+        sock.on('error', () => { /* клиент отключился */ });
+        tlsActive = true;
+      } catch (e) {
+        console.log(`[mail] ошибка STARTTLS SMTP: ${e.message}`);
+      }
+      return;
+    }
+    if (up.startsWith('AUTH PLAIN')) {
+      const b64 = line.slice('AUTH PLAIN'.length).trim();
+      let user = '';
+      let pass = '';
+      try {
+        const dec = Buffer.from(b64, 'base64').toString('utf8').split('\0');
+        user = dec[1] || dec[0] || '';
+        pass = dec[2] ?? '';
+      } catch { /* пустой */ }
+      const row = checkAuth(user, pass);
+      if (!row) return send('535 Not authenticated');
+      authed = { row };
+      return send('235 Authentication successful');
+    }
+    if (up === 'AUTH LOGIN') {
+      authWait = 'user';
+      send('334 ' + Buffer.from('Username:', 'utf8').toString('base64'));
+      return;
+    }
+    if (authWait === 'user') {
+      const user = Buffer.from(line.trim(), 'base64').toString('utf8');
+      authWait = 'pass';
+      send('334 ' + Buffer.from('Password:', 'utf8').toString('base64'));
+      authWaitUser = user;
+      return;
+    }
+    if (authWait === 'pass') {
+      const pass = Buffer.from(line.trim(), 'base64').toString('utf8');
+      authWait = '';
+      const row = checkAuth(authWaitUser, pass);
+      if (!row) return send('535 Not authenticated');
+      authed = { row };
+      return send('235 Authentication successful');
+    }
+    if (up.startsWith('MAIL FROM')) {
+      if (!authed) return send('530 Authentication required');
+      mailFrom = (line.match(/<([^>]*)>/) || [])[1] || authed.row.address + '@' + MAIL_HOST;
+      rcpts = [];
+      return send('250 OK');
+    }
+    if (up.startsWith('RCPT TO')) {
+      if (!authed) return send('530 Authentication required');
+      rcpts.push((line.match(/<([^>]*)>/) || [])[1] || '');
+      return send('250 OK');
+    }
+    if (up === 'DATA') {
+      if (!authed) return send('530 Authentication required');
+      if (!mailFrom) mailFrom = authed.row.address + '@' + MAIL_HOST;
+      if (!rcpts.length) return send('553 No recipients');
+      dataMode = true;
+      dataLines = [];
+      return send('354 End data with <CR><LF>.<CR><LF>');
+    }
+    if (up.startsWith('RSET')) { mailFrom = ''; rcpts = []; dataMode = false; return send('250 OK'); }
+    if (up.startsWith('NOOP')) return send('250 OK');
+    if (up.startsWith('VRFY')) return send('252 Cannot verify');
+    if (up.startsWith('QUIT')) { send('221 Bye'); return setTimeout(() => { try { sock.end(); } catch {} }, 50); }
+    send('500 Unrecognized command');
+  };
+
+  let authWaitUser = '';
+  const feedSmtp = (text) => {
+    buf += text;
+    for (;;) {
+      const cut = buf.search(/\r?\n/);
+      if (cut < 0) return;
+      const line = buf.slice(0, cut);
+      buf = buf.slice(cut + (buf[cut] === '\r' ? 2 : 1));
+      if (dataMode || line.trim()) processLine(line);
+    }
+  };
+  sock.on('error', () => { /* клиент отключился */ });
+  sock.on('data', (c) => feedSmtp(c.toString('utf8')));
+  send(`220 ${MAIL_HOST} ESMTP СтройCRM`);
+}
 export async function startMailServers() {
   TLS = await loadTls();
 
@@ -709,5 +939,21 @@ export async function startMailServers() {
     });
     imaps.on('error', (e) => console.log(`[mail] IMAPS не запущен: ${e.message}`));
     imaps.listen(IMAPS_PORT, '0.0.0.0', () => console.log(`[mail] IMAPS (TLS) на порту ${IMAPS_PORT}`));
+  }
+
+  const smtp = createNetServer((sock) => {
+    try { handleSmtpConnection(sock, false); }
+    catch (e) { console.log(`[mail] SMTP-соединение: ${e.message}`); }
+  });
+  smtp.on('error', (e) => console.log(`[mail] SMTP-submission не запущен: ${e.message}`));
+  smtp.listen(SMTP_PORT, '0.0.0.0', () => console.log(`[mail] SMTP submission на порту ${SMTP_PORT}${TLS ? ' (+STARTTLS)' : ''}`));
+
+  if (TLS) {
+    const smtps = createTlsServer({ cert: TLS.cert, key: TLS.key }, (sock) => {
+      try { handleSmtpConnection(sock, true); }
+      catch (e) { console.log(`[mail] SMTPS-соединение: ${e.message}`); }
+    });
+    smtps.on('error', (e) => console.log(`[mail] SMTPS не запущен: ${e.message}`));
+    smtps.listen(SMTPS_PORT, '0.0.0.0', () => console.log(`[mail] SMTPS (TLS) на порту ${SMTPS_PORT}`));
   }
 }

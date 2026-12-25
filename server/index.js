@@ -3308,6 +3308,7 @@ app.get('/api/settings/mailbox', auth, (req, res) => {
     address: `${box.address}@${MAIL_DOMAIN}`,
     login: `${box.address}@${MAIL_DOMAIN}`,
     imap: { host: MAIL_DOMAIN, port: 143, tls: mailTlsEnabled() },
+    smtp: { host: MAIL_DOMAIN, port: 587, tls: mailTlsEnabled(), port465: 465 },
     hasPassword: !!(password || box.password_hash),
     password,
     updatedAt: box.password_updated_at || box.created_at,

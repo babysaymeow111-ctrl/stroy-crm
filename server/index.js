@@ -3148,6 +3148,53 @@ function createLeadFromMail(company, draft, sourceInfo) {
 }
 
 // приём одного письма по SMTP: найти компанию по адресу, разобрать и завести заявку
+// ---------- разбор входящих писем в заявки ----------
+// Письма приходят пересылками (лид-формы VK, копия с другой почты) вместе
+// со служебной шапкой «-------- Пересылаемое сообщение --------», «От кого: …»
+// и подписью. В заявку она не годится: вытаскиваем данные формы (Имя, Телефон,
+// Вопрос/Ответ) и приводим к привычному виду заявок — имя в заголовке,
+// телефон цифрами, ответы — в комментарий.
+const cleanForwardedMail = (text) => {
+  let t = String(text || '');
+  t = t.replace(/^\s*-+\s*Пересылаемое сообщение\s*-+\s*/im, '');
+  t = t.replace(/^(?:Дата отправки|От кого|Кому|Дата|Тема|Новая заявка по форме)\s*:[^\r\n]*$/gim, '');
+  t = t.replace(/^(?:Переход с рекламного объявления|Кампания|Группа|Объявление)\s*:[^\r\n]*$/gim, '');
+  t = t.replace(/\r?\n--\s*(?:\r?\n[^\r\n]*)?$/, ''); // подпись в конце письма
+  return t.replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+};
+
+const normalizePhoneDigits = (raw) => {
+  let d = String(raw || '').replace(/\D/g, '');
+  if (d.length === 11 && d[0] === '8') d = '7' + d.slice(1);
+  if (d.length === 10) d = '7' + d;
+  return d.length >= 10 ? d : '';
+};
+
+function parseMailToDraft(text) {
+  const t = cleanForwardedMail(text);
+  const grab = (re) => { const m = t.match(re); return m ? m[1].trim() : ''; };
+  const client = grab(/^(?:имя|клиент|контакт|отправитель)\s*[:\-]\s*(.+)$/im).slice(0, 80);
+  let phone = normalizePhoneDigits(grab(/^(?:телефон|тел\.?|моб\.?)\s*[:\-]\s*(.+)$/im));
+  if (!phone) {
+    const m = t.match(/\+?\d[\d\s()-]{9,17}\d/);
+    if (m) phone = normalizePhoneDigits(m[0]);
+  }
+  // пары «Вопрос: … / Ответ: …» — в комментарий, как «особенности» у обычных заявок
+  const qa = [];
+  const pairRe = /вопрос\s*:\s*([^\r\n]+)(?:\s*\r?\n\s*ответ\s*:\s*([^\r\n]+))?/gi;
+  let m;
+  while ((m = pairRe.exec(t)) !== null) {
+    const q = m[1].trim(), a = (m[2] || '').trim();
+    if (q) qa.push(a ? `${q} — ${a}` : q);
+  }
+  const object = grab(/^(?:объект|адрес)\s*[:\-]\s*(.+)$/im);
+  let title = client || grab(/^тема\s*[:\-]\s*(.+)$/im) ||
+    t.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)[0] || '';
+  title = title.replace(/^(?:fwd|fw|пересл(?:ано)?)\s*:\s*/i, '').trim().slice(0, 120);
+  const comment = (qa.length ? qa.join('; ') : t).slice(0, 500);
+  return { title, client, phone, object, comment };
+}
+
 async function processIncomingMail(raw, rcptAddress) {
   const local = String(rcptAddress || '').split('@')[0].toLowerCase();
   let inbox = null;
@@ -3189,7 +3236,7 @@ async function processIncomingMail(raw, rcptAddress) {
     subject,
     bodyText,
   ].join('\n').replace(/\n{3,}/g, '\n\n').trim();
-  const draft = parseQuickText(text);
+  const draft = parseMailToDraft(text);
   if (!draft.title && !draft.client && !draft.phone) {
     logMail(company.id, from, subject, 'не удалось разобрать — заявка не создана', '', bodyText);
     return;

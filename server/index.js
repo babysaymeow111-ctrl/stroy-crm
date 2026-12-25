@@ -8,13 +8,12 @@ import { readFileSync, writeFileSync, rmSync, existsSync, statSync, copyFileSync
 import { unzipBuffer } from './zip.js';
 import { join, basename, extname, dirname } from 'node:path';
 import { execFile } from 'node:child_process';
-import { createSign, randomInt } from 'node:crypto';
+import { createSign } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { db, seedIfEmpty, UPLOADS_DIR } from './db.js';
 import { daeToGlb } from '../src/dae/daeToGlb.js';
 import { simpleParser } from 'mailparser';
 import { createServer as createNetServer } from 'node:net';
-import { startMailServers, getMailboxByCompanyId, mailTlsEnabled } from './mail-server.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -3282,52 +3281,6 @@ app.get('/api/settings/mail-inbox/:id', auth, (req, res) => {
   });
 });
 
-// ---------- личный ящик как почтовый ящик: параметры для Outlook (IMAP) ----------
-
-const genMailboxPassword = () => {
-  const ABC = 'abcdefghjkmnpqrstuvwxyz23456789';
-  let out = '';
-  for (let i = 0; i < 8; i++) out += ABC[randomInt(ABC.length)];
-  return out;
-};
-
-// параметры ящика для подключения в Outlook: IMAP-хост/порт, логин, пароль
-app.get('/api/settings/mailbox', auth, (req, res) => {
-  if (!hasPerm(req, 'settings')) return res.status(403).json({ error: 'Настройки доступны директору или роли с правом «Настройки»' });
-  const box = getMailboxByCompanyId(req.company.id);
-  if (!box) return res.status(404).json({ error: 'У компании нет почтового ящика' });
-  // пароль генерируется при первом открытии: дальше он хранится только как хеш,
-  // и показывается один раз — если забыли, можно задать новый в настройках
-  let password = null;
-  if (!box.password_hash) {
-    password = genMailboxPassword();
-    db.prepare('UPDATE mail_inbox SET password_hash = ?, password_updated_at = ? WHERE id = ?')
-      .run(bcrypt.hashSync(password, 10), new Date().toISOString(), box.id);
-  }
-  res.json({
-    address: `${box.address}@${MAIL_DOMAIN}`,
-    login: `${box.address}@${MAIL_DOMAIN}`,
-    imap: { host: MAIL_DOMAIN, port: 143, tls: mailTlsEnabled() },
-    smtp: { host: MAIL_DOMAIN, port: 587, tls: mailTlsEnabled(), port465: 465 },
-    hasPassword: !!(password || box.password_hash),
-    password,
-    updatedAt: box.password_updated_at || box.created_at,
-  });
-});
-
-// сменить пароль ящика (старый пароль не требуется)
-app.patch('/api/settings/mailbox', auth, (req, res) => {
-  if (!hasPerm(req, 'settings')) return res.status(403).json({ error: 'Настройки доступны директору или роли с правом «Настройки»' });
-  const box = getMailboxByCompanyId(req.company.id);
-  if (!box) return res.status(404).json({ error: 'У компании нет почтового ящика' });
-  const pwd = String(req.body?.password || '');
-  if (pwd.length < 4) return res.status(400).json({ error: 'Пароль ящика должен быть не короче 4 символов' });
-  db.prepare('UPDATE mail_inbox SET password_hash = ?, password_updated_at = ? WHERE id = ?')
-    .run(bcrypt.hashSync(pwd, 10), new Date().toISOString(), box.id);
-  audit(req.company.id, req.user.name, null, 'settings.mailbox_password', box.address);
-  res.json({ ok: true });
-});
-
 app.post('/api/settings/tariff', auth, (req, res) => {
   if (!hasPerm(req, 'settings')) return res.status(403).json({ error: 'Настройки доступны директору или роли с правом «Настройки»' });
   const id = String(req.body?.tariff || '');
@@ -3790,10 +3743,6 @@ mainServer.on('error', (e) => {
   }
   console.log(`[stroycrm] ошибка API-сервера: ${e.message}`);
 });
-
-// IMAP-сервер личного ящика (чтение в Outlook). Падение почтового сервера
-// не должно ронять CRM — глотаем ошибку отдельно.
-startMailServers().catch((e) => console.log(`[mail] почтовые серверы не запущены: ${e.message}`));
 
 // HTTP на 80 порту: доступ по http://localhost и http://<ip> без порта,
 // помимо домена https://stroycrm-pro.ru. Если порт занят — не падаем.

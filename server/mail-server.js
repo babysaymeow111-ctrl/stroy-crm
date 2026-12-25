@@ -57,6 +57,17 @@ let TLS = null; // { cert, key } если сертификат есть
 
 async function loadTls() {
   if (existsSync(CERT_FILE) && existsSync(KEY_FILE)) {
+    // сначала настоящий сертификат Let's Encrypt (ему доверяет Outlook),
+    // self-signed — только если его нет
+    const acmeCert = join(__dirname, '..', '..', 'tools', 'certs', 'stroycrm-pro.ru-fullchain.crt');
+    const acmeKey = join(__dirname, '..', '..', 'tools', 'certs', 'stroycrm-pro.ru.key');
+    try {
+      const cert = readFileSync(acmeCert);
+      const key = readFileSync(acmeKey);
+      createSecureContext({ cert, key });
+      console.log('[mail] TLS: сертификат Let\'s Encrypt');
+      return { cert, key };
+    } catch { /* нет — пробую self-signed */ }
     try {
       const cert = readFileSync(CERT_FILE);
       const key = readFileSync(KEY_FILE);
@@ -220,6 +231,8 @@ function handleImapConnection(sock0, tlsEnabled) {
   let selected = null; // { name, readOnly, messages, sent }
   let buf = '';
   let literal = null;  // { tag, rest, need } — ждём {N}-литерал от клиента (APPEND)
+  let idleTag = null;  // { tag } — ждём DONE в режиме IDLE
+  let idleAuth = null; // { tag } — ждём base64-продолжение AUTHENTICATE
 
   const write = (s) => { try { sock.write(Buffer.isBuffer(s) ? s : Buffer.from(s, 'utf8')); } catch { /* клиент отключился */ } };
   const send = (s) => write(s + '\r\n');
@@ -280,6 +293,10 @@ function handleImapConnection(sock0, tlsEnabled) {
         return { text: `RFC822.SIZE ${Buffer.byteLength(buildRfc822(m, authed.row.address), 'utf8')}` };
       case 'INTERNALDATE': return { text: `INTERNALDATE "${internalDate(m)}"` };
       case 'ENVELOPE': return { text: `ENVELOPE ${envelopeOf(m, authed.row.address)}` };
+      case 'BODYSTRUCTURE': {
+        const size = Buffer.byteLength(buildRfc822(m, authed.row.address), 'utf8');
+        return { text: `BODYSTRUCTURE ("TEXT" "PLAIN" ("CHARSET" "UTF-8") NIL NIL "7BIT" ${size} NIL NIL NIL NIL)` };
+      }
       case 'BODY': case 'BODY[]': case 'BODY.PEEK[]': {
         const raw = buildRfc822(m, authed.row.address);
         const key = item === 'BODY' ? 'BODY' : 'BODY[]';
@@ -426,6 +443,30 @@ function handleImapConnection(sock0, tlsEnabled) {
   };
 
   const handleCommand = (preTag, line, literalData) => {
+    // продолжение AUTHENTICATE: base64-строка без тега
+    if (idleAuth && (preTag === null || preTag === undefined || preTag === '')) {
+      const t = idleAuth.tag;
+      idleAuth = null;
+      let user = '';
+      let pass = '';
+      try {
+        const dec = Buffer.from(line.trim(), 'base64').toString('utf8').split('\0');
+        user = dec[1] || dec[0] || '';
+        pass = dec[2] ?? '';
+      } catch { /* пустой continue */ }
+      const row = getMailboxByAddress(user);
+      if (!row || !row.password_hash || !bcrypt.compareSync(String(pass), row.password_hash)) {
+        return done(t, 'NO', '[AUTHENTICATE] credentials rejected');
+      }
+      authed = { row };
+      return done(t, 'OK', '[AUTHENTICATE] login completed');
+    }
+    // DONE в режиме IDLE приходит без тега
+    if (idleTag && (preTag === null || preTag === undefined || preTag === '')) {
+      const t = idleTag.tag;
+      idleTag = null;
+      return done(t, 'OK', 'IDLE terminated');
+    }
     let tag;
     let rest;
     if (preTag !== null && preTag !== undefined && preTag !== '') {
@@ -470,8 +511,16 @@ function handleImapConnection(sock0, tlsEnabled) {
           authed = { row };
           return done(tag, 'OK', '[LOGIN] login completed');
         }
-        case 'AUTHENTICATE':
-          return done(tag, 'BAD', 'Use LOGIN');
+        case 'NAMESPACE':
+          send('* NAMESPACE (("" "/")) NIL NIL');
+          return done(tag, 'OK', 'NAMESPACE completed');
+        case 'AUTHENTICATE': {
+          // PLAIN: клиент присылает base64 «\0user\0pass» после вызова «+ »
+          if (!/^PLAIN$/i.test(args.trim())) return done(tag, 'BAD', 'Only AUTHENTICATE PLAIN');
+          send('+ ' + Buffer.from('', 'utf8').toString('base64'));
+          idleAuth = { tag };
+          return;
+        }
         case 'LOGOUT':
           send('* BYE СтройCRM logging out');
           done(tag, 'OK', 'LOGOUT completed');
@@ -550,9 +599,17 @@ function handleImapConnection(sock0, tlsEnabled) {
           selected = null;
           return done(tag, 'OK', 'UNSELECT completed');
         case 'IDLE':
-          // минимальный IDLE: сразу завершаем (клиент может перезапустить)
+          // ждём DONE от клиента, иначе Outlook считает сессиюbroken
           send('+ idling');
-          return done(tag, 'OK', 'IDLE terminated');
+          idleTag = { tag };
+          return;
+        case 'DONE':
+          if (idleTag) {
+            const t = idleTag.tag;
+            idleTag = null;
+            return done(t, 'OK', 'IDLE terminated');
+          }
+          return done(tag, 'BAD', 'Not idling');
         default:
           return done(tag, 'BAD', `Unsupported command: ${cmd}`);
       }

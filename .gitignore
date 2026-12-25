@@ -8,3 +8,5 @@ android/.gradle
 android/app/build
 server/fcm-service-account.json
 server/data/*.pem
+
+server/srv-*.txt

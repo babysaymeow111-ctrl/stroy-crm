@@ -29,6 +29,9 @@ import PortalPage from './pages/PortalPage.jsx';
 import Analytics from './pages/Analytics.jsx';
 import Admin from './pages/Admin.jsx';
 
+// версия приложения — синхронизировать с build.gradle и app-version.json
+const APP_VERSION = '1.2';
+
 const NEW_MODULES = {
   estimates: EstimatesModule,
   purchases: PurchasesModule,
@@ -279,6 +282,14 @@ function Shell() {
         {/* ссылка на скачивание APK — над учётной записью */}
         <div className="sidebar-apk">
           <ApkLink />
+        </div>
+
+        <div
+          className="settings-hint"
+          style={{ padding: '4px 16px 0', fontSize: 11 }}
+          title="Версия приложения — синхронизируется с сервером при обновлениях"
+        >
+          СтройCRM {APP_VERSION}
         </div>
 
         <div className="sidebar-user">

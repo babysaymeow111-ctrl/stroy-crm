@@ -229,6 +229,22 @@ const sign = (user) =>
 // ---------- публичные ----------
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
 
+// версия Android-приложения: приложение сверяется с ней при запуске и само
+// скачивает новый APK. Файл server/data/app-version.json обновляется вместе
+// со сборкой APK; без него отдаётся версия 1.
+app.get('/api/app/version', (_req, res) => {
+  let info = { versionCode: 1, versionName: '1.0' };
+  try {
+    const raw = readFileSync(join(__dirname, 'data', 'app-version.json'), 'utf8');
+    const j = JSON.parse(raw);
+    if (Number.isInteger(j.versionCode)) {
+      info = { versionCode: j.versionCode, versionName: String(j.versionName || j.versionCode) };
+    }
+  } catch { /* нет файла — дефолтная версия */ }
+  res.set('Cache-Control', 'no-store');
+  res.json({ ...info, apkUrl: '/stroycrm.apk' });
+});
+
 app.get('/api/companies', (_req, res) => {
   const list = db.prepare('SELECT * FROM companies ORDER BY created_at').all();
   res.json(list.map(publicCompany));

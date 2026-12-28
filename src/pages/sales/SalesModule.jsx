@@ -125,6 +125,18 @@ export default function SalesModule() {
 
   const selectLead = (lead) => setSelectedId(lead.id);
 
+  // на телефоне панель заявки встаёт под длинным списком — при выборе
+  // прокручиваем к ней, иначе кажется, что «ничего не открывается»
+  const panelRef = useRef(null);
+  useEffect(() => {
+    if (!selectedId) return;
+    if (!window.matchMedia('(max-width: 960px)').matches) return;
+    const t = setTimeout(() => {
+      panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+    return () => clearTimeout(t);
+  }, [selectedId]);
+
   // поиск: тема, клиент, телефон, объект, ответственный, комментарий
   const searched = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -516,14 +528,16 @@ export default function SalesModule() {
           </div>
         </div>
 
-        <LeadPanel
-          lead={selectedLead}
-          canUpload={canUploadDocs(user)}
-          currentUser={user}
-          onDocsChanged={reload}
-          onReassign={isDirector ? reassign : null}
-          onClose={() => setSelectedId(null)}
-        />
+        <div ref={panelRef}>
+          <LeadPanel
+            lead={selectedLead}
+            canUpload={canUploadDocs(user)}
+            currentUser={user}
+            onDocsChanged={reload}
+            onReassign={isDirector ? reassign : null}
+            onClose={() => setSelectedId(null)}
+          />
+        </div>
       </div>
 
       {showQuick && (

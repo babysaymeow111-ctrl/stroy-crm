@@ -611,7 +611,7 @@ export default function LeadPanel({
   const status = statusInfo(lead.status);
 
   return (
-    <aside className="lead-panel" aria-label="Подробности заявки">
+    <aside className="lead-panel lead-panel-has" aria-label="Подробности заявки">
       <div className="panel-head">
         <div className="panel-title-wrap">
           <h2 className="panel-title">{lead.title}</h2>

@@ -30,7 +30,7 @@ import Analytics from './pages/Analytics.jsx';
 import Admin from './pages/Admin.jsx';
 
 // версия приложения — синхронизировать с build.gradle и app-version.json
-const APP_VERSION = '1.2';
+const APP_VERSION = '1.3';
 
 const NEW_MODULES = {
   estimates: EstimatesModule,

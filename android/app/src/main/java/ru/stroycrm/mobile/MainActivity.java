@@ -23,7 +23,7 @@ public class MainActivity extends BridgeActivity {
 
     // версия установленной сборки — синхронизировать с build.gradle
     // и с server/data/app-version.json при каждой новой сборке
-    static final int LOCAL_VERSION_CODE = 3;
+    static final int LOCAL_VERSION_CODE = 4;
     static final String VERSION_URL = "https://stroycrm-pro.ru/api/app/version";
     private static final int REQ_UNKNOWN_SOURCES = 47;
 
